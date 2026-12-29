@@ -233,6 +233,12 @@ export function prototypes({ repo, dir, invoke, signal }: {
   };
 }
 
+// Ubuntu can grant the installed Chrome package a sandbox profile that a
+// standalone Chromium binary lacks. Always require the sandbox for local apps.
+export function browserExecutable() {
+  return Bun.which("google-chrome") ?? Bun.which("chromium") ?? undefined;
+}
+
 // The user starts their own app. Resolve only local navigation and never follow
 // redirects to another service, even when the app requests them as subresources.
 async function verifyUI(origin: string, id: string, { route, keys }: NonNullable<RecordFile["ui"]>, signal: AbortSignal) {
@@ -244,7 +250,7 @@ async function verifyUI(origin: string, id: string, { route, keys }: NonNullable
   const { chromium } = await import("playwright-core");
   const browser = await chromium.launch({
     chromiumSandbox: true,
-    executablePath: Bun.which("chromium") ?? Bun.which("google-chrome") ?? undefined,
+    executablePath: browserExecutable(),
   });
   const stop = () => { void browser.close(); };
   signal.addEventListener("abort", stop, { once: true });

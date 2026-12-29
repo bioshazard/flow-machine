@@ -31,6 +31,8 @@ test("each replay creates a fresh checkout with identical Git metadata and job i
     using next = replayFixture(id);
     expect(next.repo).not.toBe(first.repo);
     expect(next.job).toEqual(expected);
-    expect(next.git("log", "-1", "--format=%aI %cI")).toBe("2025-01-01T00:00:00+00:00 2025-01-01T00:00:00+00:00");
+    // Git versions differ in how they spell the zero UTC offset.
+    const dates = next.git("log", "-1", "--format=%aI %cI").replaceAll("+00:00", "Z");
+    expect(dates).toBe("2025-01-01T00:00:00Z 2025-01-01T00:00:00Z");
   }
 });

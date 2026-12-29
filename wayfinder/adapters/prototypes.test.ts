@@ -7,10 +7,10 @@ import { pathToFileURL } from "node:url";
 import { chromium } from "playwright-core";
 import type { Invoke, Job } from "../application/ports.ts";
 import { validateLogic, validateUI, type Logic, type UI } from "../domain/prototypes.ts";
-import { locate, prototypeReader, prototypes } from "./prototypes.ts";
+import { browserExecutable, locate, prototypeReader, prototypes } from "./prototypes.ts";
 
 let dir: string, repo: string;
-const chrome = Bun.which("chromium") ?? Bun.which("google-chrome") ?? chromium.executablePath();
+const chrome = browserExecutable() ?? chromium.executablePath();
 const inBrowser = test.skipIf(!existsSync(chrome));
 
 const logic: Logic = {

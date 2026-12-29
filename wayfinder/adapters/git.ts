@@ -11,9 +11,10 @@ import { runStep } from "../application/step.ts";
 import { runCheck, runPreparation } from "./check.ts";
 
 const exec = promisify(execFile);
+const gitConfig = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
 
 async function git(cwd: string, ...args: string[]) {
-  const { stdout } = await exec("git", ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args], {
+  const { stdout } = await exec("git", [...gitConfig, ...args], {
     cwd, timeout: 60_000, maxBuffer: 8 * 1024 * 1024,
     env: {
       ...gitEnvironment(), GIT_NO_REPLACE_OBJECTS: "1",
@@ -174,11 +175,18 @@ export function outside(repo: string, path: string): void {
   if (dir === repo || dir.startsWith(repo + sep)) throw new Error("Keep state and artifacts outside the repository.");
 }
 
+// Keep both short discovery probes synchronous. The async HEAD probe
+// intermittently exited with SIGPIPE during background research.
+function probe(cwd: string, ...args: string[]) {
+  return execFileSync("git", [...gitConfig, "rev-parse", ...args], {
+    cwd, env: { ...gitEnvironment(), LC_ALL: "C", GIT_NO_REPLACE_OBJECTS: "1" },
+    encoding: "utf8", timeout: 10_000, stdio: "pipe",
+  }).replace(/\n$/, "");
+}
+
 function discover(cwd: string) {
   try {
-    return realpathSync(execFileSync("git", ["rev-parse", "--show-toplevel"], {
-      cwd, env: { ...gitEnvironment(), LC_ALL: "C" }, encoding: "utf8", timeout: 10_000, stdio: "pipe",
-    }).replace(/\n$/, ""));
+    return realpathSync(probe(cwd, "--show-toplevel"));
   } catch (error) {
     // Git can also report "not a git repository" for a damaged .git directory.
     if (!(error instanceof Error && "stderr" in error &&
@@ -200,10 +208,10 @@ async function baseline(repo: string): Promise<Baseline> {
   if ((root ?? realpathSync(repo)) !== repo) throw new Error("The Git project root changed. Reopen the project.");
   if (!root) return (await readdir(repo)).length ? "needsCommit" : "uninitialized";
   try {
-    oid(await git(repo, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"));
+    oid(probe(repo, "--verify", "--quiet", "HEAD^{commit}"));
     return "ready";
   } catch (error) {
-    if (!(error instanceof Error && "code" in error && error.code === 1)) throw error;
+    if (!(error instanceof Error && "status" in error && error.status === 1)) throw error;
   }
   // Only a new, empty repository qualifies. Leave orphan branches, linked
   // worktrees and staged content (even after a file is deleted) to the owner.
