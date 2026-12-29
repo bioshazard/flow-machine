@@ -164,6 +164,9 @@ test("generous fills four slots and refills one after each landing while three s
   const extras = ["D", "E", "F"].map(id => ({ ...undo, id, title: "Notice " + id }));
   using f = scenario([receipt, cancel, undo, ...extras], "generous");
   const release = Promise.withResolvers<void>();
+  // On a preparation failure the machine drains running workers and won't
+  // start F. Let the siblings finish so the test reports the original error.
+  f.script.failed = release.resolve;
   f.script.edit = async worker => {
     if (["B", "D", "E"].includes(worker.id)) await release.promise;
     if (worker.id === "F") release.resolve();
@@ -171,7 +174,7 @@ test("generous fills four slots and refills one after each landing while three s
     else writeFileSync(join(worker.cwd, worker.id + ".md"), "Cancellation notice");
   };
   const result = await f.build();
-  expect(result.phase).toBe("delivered");
+  expect(result.phase, result.message).toBe("delivered");
   const [a, c] = result.integrated;
   expect(f.activity.slice(0, 6)).toMatchObject([
     ...["A", "B", "D", "E"].map(ticketId => ({ ticketId, parent: f.base })),
