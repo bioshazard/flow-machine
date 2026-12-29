@@ -1,4 +1,4 @@
-# Flow Machine
+# Flow Machine [![CI](https://github.com/bioshazard/flow-machine/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/bioshazard/flow-machine/actions/workflows/ci.yml)
 
 **Run versioned [Pi](https://pi.dev) agent harnesses as XState actors.**
 
