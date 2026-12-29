@@ -1,0 +1,24 @@
+{
+  "name": "@bioshazard/pi-acp",
+  "version": "0.34.0",
+  "description": "Expose a project's own Pi launcher to ACP clients over stdio",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "bin": { "pi-acp": "./dist/examples/pi-acp/cli.js" },
+  "exports": {
+    ".": {
+      "types": "./dist/examples/pi-acp/index.d.ts",
+      "import": "./dist/examples/pi-acp/index.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "2.16.1"
+  }
+}

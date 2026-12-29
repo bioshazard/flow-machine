@@ -1,0 +1,11 @@
+{
+  "name": "runshape-pi-discovery",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "main": "./discover.ts",
+  "types": "./index.d.ts",
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.11.0"
+  }
+}

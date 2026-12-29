@@ -1,0 +1,33 @@
+{
+  "name": "flow-machine",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun examples/hello-world/cli.ts",
+    "test": "bun test --isolate --timeout 30000",
+    "ci": "bun run typecheck && tsc --noEmit -p scripts/pi && bun run test",
+    "install:wayfinder": "bun scripts/install-wayfinder.ts",
+    "install:wayfinder:dev": "bun scripts/install-wayfinder.ts --dev",
+    "install:wayfinder:stable": "bun scripts/install-wayfinder.ts --stable",
+    "test:invariants": "bun test --isolate --parallel=2 --timeout 30000 ./scripts/check-imports.test.ts ./lib/pi.test.ts ./lib/artifacts.test.ts ./lib/flow-activity.test.ts ./lib/session-router.test.ts ./lib/t3-session.test.ts ./lib/t3-tools.test.ts ./scripts/wayfinder-provider.test.ts ./lib/acp ./lib/names.test.ts ./lib/context ./wayfinder/adapters/pi.test.ts ./lib/runshape ./lib/subagents ./examples/bug-triage ./examples/review ./examples/orchestrator/machine.test.ts ./wayfinder/domain ./wayfinder/test ./wayfinder/release.test.ts ./wayfinder/adapters/acp.test.ts ./wayfinder/adapters/acp ./wayfinder/adapters/documents.test.ts ./wayfinder/adapters/objects.test.ts ./wayfinder/adapters/git.test.ts",
+    "check:imports": "bun scripts/check-imports.ts",
+    "typecheck": "tsc --noEmit && bun run check:imports"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "2.16.1",
+    "@earendil-works/pi-agent-core": "1.11.0",
+    "@earendil-works/pi-ai": "1.11.0",
+    "@earendil-works/pi-codemode": "1.11.0",
+    "@earendil-works/pi-schema": "1.11.0",
+    "@modelcontextprotocol/client": "2.6.0",
+    "playwright-core": "1.66.1",
+    "proper-lockfile": "4.1.2",
+    "xstate": "5"
+  },
+  "devDependencies": {
+    "@types/bun": "1.5.0",
+    "@types/proper-lockfile": "4.1.4",
+    "typescript": "5"
+  }
+}
