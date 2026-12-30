@@ -1,0 +1,13 @@
+{
+  "name": "stately-wayfinder",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "verify": "tsc --noEmit && bun test --timeout 30000 ./checks.ts"
+  },
+  "dependencies": {
+    "@statelyai/agent": "2.0.0-alpha.43",
+    "xstate": "6.0.0-beta.8",
+    "zod": "4.6.7"
+  }
+}

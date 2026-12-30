@@ -1,0 +1,23 @@
+{
+  "lockfileVersion": 1,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "stately-wayfinder",
+      "dependencies": {
+        "@statelyai/agent": "2.0.0-alpha.43",
+        "xstate": "6.0.0-beta.8",
+        "zod": "4.6.7",
+      },
+    },
+  },
+  "packages": {
+    "@statelyai/agent": ["@statelyai/agent@2.0.0-alpha.43", "", { "dependencies": { "acorn": "^8.19.0" }, "peerDependencies": { "@opentelemetry/api": "^1", "@tanstack/ai": "*", "ai": "*", "ajv": "*", "openai": "*", "xstate": "^6.0.0-beta.8" }, "optionalPeers": ["@opentelemetry/api", "@tanstack/ai", "ai", "ajv", "openai"] }, "sha512-/7tJtYv2jPuMQgAUHe24Nk1jOEfING51lu7q2hSVvMdUOUoE+OowqGPKOY0DEezZ5gNOyfQ9MV9Y0FR4F2U5Hg=="],
+
+    "acorn": ["acorn@8.19.2", "", { "bin": { "acorn": "bin/acorn" } }, "sha512-UlXz1bm+5jr58+6wbIbp2doUeFW8j+aQzLQjdP5o3jymYJ4GzQcYgqEKrMXG+4GSaQ3UB6pF6TmtxQwLmLq6gA=="],
+
+    "xstate": ["xstate@6.0.0-beta.8", "", { "bin": { "xstate": "./bin/xstate.js" } }, "sha512-uYBP4iJIe9kwvRRMgAbdXeItaFEucJcnStBg2afj6Q25qdf4NwsnuIPRGn1Xz7fsvuQa2i4/YhHxHlpSywmGxw=="],
+
+    "zod": ["zod@4.6.7", "", {}, "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="],
+  }
+}

@@ -6,7 +6,8 @@
   "scripts": {
     "start": "bun examples/hello-world/cli.ts",
     "test": "bun test --isolate --timeout 30000",
-    "ci": "bun run typecheck && tsc --noEmit -p scripts/pi && bun run test",
+    "ci": "bun run typecheck && tsc --noEmit -p scripts/pi && bun run verify:stately && bun run test",
+    "verify:stately": "cd stately-wayfinder && bun install --frozen-lockfile && bun run verify",
     "install:wayfinder": "bun scripts/install-wayfinder.ts",
     "install:wayfinder:dev": "bun scripts/install-wayfinder.ts --dev",
     "install:wayfinder:stable": "bun scripts/install-wayfinder.ts --stable",
