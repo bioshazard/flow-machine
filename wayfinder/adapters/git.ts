@@ -175,8 +175,8 @@ export function outside(repo: string, path: string): void {
   if (dir === repo || dir.startsWith(repo + sep)) throw new Error("Keep state and artifacts outside the repository.");
 }
 
-// Keep both short discovery probes synchronous. The async HEAD probe
-// intermittently exited with SIGPIPE during background research.
+// Keep project discovery and base commit probes synchronous. Async HEAD
+// probes intermittently exited with SIGPIPE during background research and CI.
 function probe(cwd: string, ...args: string[]) {
   return execFileSync("git", [...gitConfig, "rev-parse", ...args], {
     cwd, env: { ...gitEnvironment(), LC_ALL: "C", GIT_NO_REPLACE_OBJECTS: "1" },
@@ -385,7 +385,7 @@ export function gitIntegration(options: {
     baseline: () => baseline(repo),
     initialize: expected => initialize(repo, expected),
     async base() {
-      return oid(await git(repo, "rev-parse", "--verify", "HEAD^{commit}"));
+      return oid(probe(repo, "--verify", "HEAD^{commit}"));
     },
     async head() {
       try {
