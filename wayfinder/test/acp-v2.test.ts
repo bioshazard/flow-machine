@@ -201,8 +201,9 @@ test("T3 can inspect a host call and a scout's file reads without receiving thei
   } finally { t3.peer.close(); run.close(); }
 });
 
-test("ACP v2 keeps both workers across conversation, stops explicitly and resumes through both reviews", async () => {
+test.each(["flat", "nested"])("ACP v2 keeps both %s workers across conversation, stops explicitly and resumes through both reviews", async layout => {
   using p = project();
+  const nested = layout === "nested";
   const started = Promise.withResolvers<void>();
   const check = ["git", "rev-parse", "HEAD"];
   let calls = 0;
@@ -245,7 +246,7 @@ test("ACP v2 keeps both workers across conversation, stops explicitly and resume
         case "specReview": return { summary: "Spec met", findings: [], question: "" };
       }
     },
-  }));
+  }), nested ? { model: "fixture", budget: "standard", nestedWorkers: true } : undefined);
 
   const decisions = ["confirm", "build"];
   const t3 = connect(app, decisions);
@@ -257,11 +258,13 @@ test("ACP v2 keeps both workers across conversation, stops explicitly and resume
     await started.promise;
     expect(decisions).toEqual([]);
     const timeline = (id: string) => updates.filter(u => u.sessionId === id).map(u => u.update);
-    const build = timeline(parent).filter(SessionUpdate.isSubagentUpdate)[0].sessionId;
-    const workers = () => timeline(build).filter(SessionUpdate.isSubagentUpdate).map(c => c.sessionId);
+    const cards = () => timeline(parent).filter(SessionUpdate.isSubagentUpdate);
+    const build = cards()[0].sessionId;
+    const workers = () => (nested ? timeline(build).filter(SessionUpdate.isSubagentUpdate) : cards().slice(1)).map(c => c.sessionId);
     const original = workers();
     expect(original).toHaveLength(2);
-    expect(timeline(parent).at(-1)).toMatchObject({ state: "idle", background: [{ sessionId: build }] });
+    const background = (nested ? [build] : [build, ...original]).map(sessionId => ({ sessionId }));
+    expect(timeline(parent).at(-1)).toMatchObject({ state: "idle", background });
     await rpc.notify("session/cancel", { sessionId: parent });
     for (const question of ["hows it goin", "/status", "/resume"]) {
       await send(question);
@@ -270,7 +273,7 @@ test("ACP v2 keeps both workers across conversation, stops explicitly and resume
       if (text?.type !== "text") throw new Error("Expected live status");
       expect(text.text).toContain("0 of 2 tickets integrated");
       for (const ticket of tickets) expect(text.text).toContain(ticket.title);
-      expect(timeline(parent).at(-1)).toMatchObject({ state: "idle", background: [{ sessionId: build }] });
+      expect(timeline(parent).at(-1)).toMatchObject({ state: "idle", background });
       expect(workers()).toEqual(original);
       for (const worker of original) expect(timeline(worker).filter(SessionUpdate.isStateUpdate)).toEqual([]);
       expect(calls).toBe(2);
@@ -292,7 +295,7 @@ test("ACP v2 keeps both workers across conversation, stops explicitly and resume
     await thinking.promise;
     await rpc.notify("session/cancel", { sessionId: parent });
     await t3.idle;
-    expect(timeline(parent).at(-1)).toMatchObject({ state: "idle", stopReason: "cancelled", background: [{ sessionId: build }] });
+    expect(timeline(parent).at(-1)).toMatchObject({ state: "idle", stopReason: "cancelled", background });
     expect(await reply("Please change the plan")).toContain("Build running.");
     expect(await reply("Can they land together?")).toContain("no dependencies");
     expect(questions.at(-1)?.conversation.map(m => m.text)).toEqual([
@@ -331,7 +334,7 @@ test("ACP v2 keeps both workers across conversation, stops explicitly and resume
     await send("/resume");
     await t3.idle;
     await t3.drained;
-    const resumed = timeline(parent).filter(SessionUpdate.isSubagentUpdate)[1].sessionId;
+    const resumed = cards()[nested ? 1 : 3].sessionId;
     expect(resumed).not.toBe(build);
     expect(timeline(resumed).at(-1)).toMatchObject({ state: "idle", stopReason: "end_turn" });
     expect(timeline(parent).at(-1)).toMatchObject({ state: "idle", background: [] });
@@ -356,14 +359,14 @@ test("ACP v2 keeps both workers across conversation, stops explicitly and resume
     expect(names).toContain("flow.integrate");
     expect(names).toContain("flow.check");
     for (const name of ["list", "read", "flow.implement"]) expect(names).not.toContain(name);
-    const children = main.filter(SessionUpdate.isSubagentUpdate);
+    const children = updates.map(u => u.update).filter(SessionUpdate.isSubagentUpdate).filter(c => !builds.has(c.sessionId));
     expect(children).toHaveLength(6);
     expect(new Set([parent, ...children.map(c => c.sessionId)]).size).toBe(7);
     expect(children.slice(0, 2).map(c => c.title).sort()).toEqual(children.slice(2, 4).map(c => c.title).sort());
     expect(children.slice(-2).map(c => c.title).sort()).toEqual(["Spec review", "Standards review"]);
     // Both siblings must be announced before either finishes in each phase.
     const phases = updates.flatMap(({ sessionId, update }) => {
-      if (SessionUpdate.isSubagentUpdate(update) && builds.has(sessionId)) return ["start"];
+      if (SessionUpdate.isSubagentUpdate(update) && !builds.has(update.sessionId)) return ["start"];
       if (sessionId !== parent && !builds.has(sessionId) && SessionUpdate.isStateUpdate(update) && update.state === "idle") return [update.stopReason];
       return [];
     });
@@ -375,7 +378,8 @@ test("ACP v2 keeps both workers across conversation, stops explicitly and resume
     for (const [i, child] of children.entries()) {
       const events = updates.filter(u => u.sessionId === child.sessionId).map(u => u.update);
       expect(child.state?.state).toBe("running");
-      expect(events[0]).toMatchObject({ sessionUpdate: "session_message", senderSessionId: i < 2 ? build : resumed });
+      const senderSessionId = !nested && i < 4 ? parent : i < 2 ? build : resumed;
+      expect(events[0]).toMatchObject({ sessionUpdate: "session_message", senderSessionId });
       const brief = i < 4 ? /fresh.*ticket.*approved spec.*own worktree/ :
         child.title === "Spec review" ? /Independently.*approved spec/ : /Independently.*repository standards/;
       expect(events[0]).toMatchObject({ content: [{ type: "text", text: expect.stringMatching(brief) }] });
@@ -395,7 +399,7 @@ test("ACP v2 keeps both workers across conversation, stops explicitly and resume
       }
       if (i >= 2) expect(events.at(-2)).toMatchObject({ sessionUpdate: "agent_message" });
     }
-    expect(timeline(parent).filter(SessionUpdate.isSubagentUpdate)).toHaveLength(2);
+    expect(cards()).toHaveLength(nested ? 2 : 6);
     expect(JSON.stringify(updates)).not.toContain("private worker");
     await rpc.request("session/close", { sessionId: parent });
   } finally { peer.close(); }
@@ -472,10 +476,9 @@ test("ACP v2 shows both reviewers inside the implementer's review request and re
     await t3.idle;
     await t3.drained;
     const { updates } = t3;
-    const build = updates.map(u => u.update).find(SessionUpdate.isSubagentUpdate)!.sessionId;
-    const children = updates.filter(u => u.sessionId === build).map(u => u.update).filter(SessionUpdate.isSubagentUpdate);
-    expect(children).toHaveLength(1);
-    const worker = children[0].sessionId;
+    const cards = updates.filter(u => u.sessionId === parent).map(u => u.update).filter(SessionUpdate.isSubagentUpdate);
+    expect(cards.map(c => c.title)).toEqual(["Build approved changes", "Implement the agreed change"]);
+    const [build, worker] = cards.map(c => c.sessionId);
     const nested = updates.filter(u => u.sessionId === worker).map(u => u.update).filter(SessionUpdate.isSubagentUpdate);
     expect(nested.map(c => c.title).sort()).toEqual(["Spec review", "Standards review"]);
     const reviewers = new Set(nested.map(c => c.sessionId));
@@ -540,8 +543,7 @@ test("a Pi worker passes safe tool details to its T3 child without copying the p
     await t3.send(spec.title);
     await t3.idle;
     await t3.drained;
-    const build = t3.updates.map(u => u.update).find(SessionUpdate.isSubagentUpdate)!.sessionId;
-    const worker = t3.updates.filter(u => u.sessionId === build).map(u => u.update).find(SessionUpdate.isSubagentUpdate)!.sessionId;
+    const worker = t3.updates.filter(u => u.sessionId === parent).map(u => u.update).filter(SessionUpdate.isSubagentUpdate)[1].sessionId;
     const tools = t3.updates.filter(u => u.sessionId === worker).map(u => u.update).filter(SessionUpdate.isToolCallUpdate);
     function call(name: string) {
       const start = tools.find(t => t.name === name)!;

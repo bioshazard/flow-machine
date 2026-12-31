@@ -934,26 +934,21 @@ Cancelling the foreground turn leaves searches running.
 Closing the session stops unfinished searches. Reopen
 the effort and use `/resume` to restart them. Reading `/map` starts no work.
 
-In ACP v2 the approved build runs as one background session. Open it to
-see workers, integration and checks. Each reviewer belongs to the worker
-that requested it or to the build for a combined review. The outcome or
-next question comes back to the main conversation.
+In T3 over ACP v2, each implementation worker gets its own card beside
+**Build approved changes**. Open a worker to follow its edits, checks
+and requested reviews. Open the build to see integration, the combined
+check and final reviews. The outcome or next question comes back to the
+main conversation.
 
-T3 shows these workers together under **Build approved changes**.
-Tool calls use the ticket ID so you can follow parallel edits to the same
-file. For example, `undo · Edit subscription.ts` belongs to the undo ticket.
-The worker's assignment and result retain its full title.
+Workers can start after the main turn finishes. We verified this on T3
+Nightly `0.1.19-nightly.20261231.7071` by starting two workers while the
+thread was idle, then starting a third as the first finished. Each card
+showed its own live tool activity without another prompt.
 
-We tried making workers siblings of the build in T3 Nightly
-`0.1.17-nightly.20261213.6171`. A sibling announced during the approval
-turn appeared immediately. Workers started after the reply only appeared
-when the main thread became active again. Restarting T3 before that
-point lost the delayed entries. Keeping workers under the build showed
-their calls live, including tickets unblocked later. The
-[transport test](../../lib/acp/activity.test.ts) exercises both layouts.
-To recheck a new T3 version, let the main turn finish, start two workers,
-then start a third as one finishes. Check for live activity before sending
-another message or letting the build report its result.
+On T3 versions before the [background card fix](https://github.com/pingdotgg/t3code/pull/68828),
+set `WAYFINDER_NESTED_WORKERS=1` in the provider environment. Workers
+then share the build timeline, with ticket IDs beside their tool calls.
+Other ACP v2 clients keep workers under the build by default.
 
 While the build runs, use `/status` for progress without a model call.
 For a question like “Why is undo cancellation waiting?”, the `discuss`

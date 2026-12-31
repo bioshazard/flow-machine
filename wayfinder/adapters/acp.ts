@@ -118,7 +118,7 @@ const steps: Record<Step, string> = {
 };
 
 function observe(emit: (activity: Activity) => void, build: ReturnType<typeof buildActivity>,
-  researchBackground: () => boolean, clientName?: string) {
+  researchBackground: () => boolean, clientName?: string, nestedWorkers = false) {
   const research = researchActivity(emit, researchBackground);
   const flow = flowActivity(emit, {
     // Other harnesses already appear as workers with their own identities.
@@ -151,13 +151,16 @@ function observe(emit: (activity: Activity) => void, build: ReturnType<typeof bu
   const onWorker: ObserveWorker = worker => {
     const id = crypto.randomUUID();
     const group = worker.slot === "research" ? research.current : undefined;
-    const parentId = group?.id ?? flow.currentChild() ?? build.id;
-    const background = worker.slot === "research" && !group && researchBackground();
+    const owner = group?.id ?? flow.currentChild();
+    // T3 gives top-level workers their own cards. Keep requested reviews with the requesting worker.
+    const sibling = clientName === "t3-code" && !nestedWorkers && !!build.id && !owner && worker.slot === "implement";
+    const parentId = sibling ? undefined : owner ?? build.id;
+    const background = sibling || (worker.slot === "research" && !group && researchBackground());
     if (build.id) build.workers.add(worker);
     const kind = worker.slot === "research" || worker.slot === "scout" ? "search" : "other";
     const { title, question, tools, toolLabel } = assignment(worker);
-    // T3 folds build descendants into one timeline. Keep the ticket visible without repeating its title on every call.
-    const prefix = build.id && clientName === "t3-code" ? toolLabel ?? title : parentId ? title : undefined;
+    // On shared timelines keep the ticket visible without repeating its title on every call.
+    const prefix = !parentId ? undefined : build.id && clientName === "t3-code" ? toolLabel ?? title : title;
     emit({ type: "child", id, status: "running", background, kind, title, question, ...(parentId && { parentId }) });
     const finish = (outcome: Outcome) => {
       build.workers.delete(worker);
@@ -551,7 +554,7 @@ function parse(input: string, { phase, revision, testingId, prototype, setup }: 
   if (input && !input.startsWith("/")) return { type: "say", text: input };
 }
 
-export function backend(models: Model[], connect: Connect, workflow?: { model: string; budget: Budget }): Backend {
+export function backend(models: Model[], connect: Connect, workflow?: { model: string; budget: Budget; nestedWorkers?: boolean }): Backend {
   return {
     name: "wayfinder",
     async open({ cwd, id, resume, emit, signal, background, clientName, authorizeCommand, authorizeTool, stdioServer }) {
@@ -562,7 +565,7 @@ export function backend(models: Model[], connect: Connect, workflow?: { model: s
       let active: AbortController | undefined;
       let effort: Effort | undefined;
       const build = buildActivity(emit, state => display(state, effort!));
-      const activity = observe(emit, build, () => effort?.execution?.research !== "foreground", clientName);
+      const activity = observe(emit, build, () => effort?.execution?.research !== "foreground", clientName, workflow?.nestedWorkers);
       const start = () => connect({
         repo: cwd, id, model, resume, authorizeCommand, authorizeTool, stdioServer, ...activity,
         budget: model === workflow?.model ? selected : undefined,

@@ -10,7 +10,7 @@ const models = ["one", "two"].map(id => ({ id, name: id, images: true }));
 const signal = new AbortController().signal;
 
 async function session(resume = false, saved?: State, respond?: Effort["turn"], prepare?: string[], quickCheck?: string[],
-  client?: { clientName: string; background: boolean }) {
+  client?: { clientName: string; background: boolean }, nestedWorkers = false) {
   const events: Activity[] = [];
   const commands: Command[] = [];
   const opened: string[] = [];
@@ -61,7 +61,8 @@ async function session(resume = false, saved?: State, respond?: Effort["turn"], 
         return state;
       },
     };
-  }).open({ cwd: "/project", id: "fixture", resume, signal, ...client, emit: event => events.push(event) });
+  }, nestedWorkers ? { model: "one", budget: "standard", nestedWorkers } : undefined)
+    .open({ cwd: "/project", id: "fixture", resume, signal, ...client, emit: event => events.push(event) });
   async function send(input: string, choose?: Prompt["choose"]) {
     let text = "";
     await app.prompt({ input, images: [], signal, choose, write: chunk => { text += chunk; } });
@@ -324,19 +325,19 @@ test("child attempts have separate identities, bounded assignments and checked o
   } finally { await f.app.close(); }
 });
 
-async function runningBuild(clientName: string) {
+async function runningBuild(clientName: string, nestedWorkers = false) {
   const release = Promise.withResolvers<void>();
   const f = await session(true, plan("approval"), async (_, __, ___, build) => {
     build!.started();
     await release.promise;
     return plan("planned");
-  }, undefined, undefined, { clientName, background: true });
+  }, undefined, undefined, { clientName, background: true }, nestedWorkers);
   await f.send("/build revision-456");
   return { ...f, async close() { release.resolve(); await f.app.close(); } };
 }
 
-test.each(["t3-code", "other"])("parallel build tools keep their own ticket and safe fields in %s", async clientName => {
-  const f = await runningBuild(clientName);
+test.each(["t3-code", "other"])("nested parallel build tools keep their own ticket and safe fields in %s", async clientName => {
+  const f = await runningBuild(clientName, clientName === "t3-code");
   try {
     const worker = { slot: "implement" as const, parent: "base", correction: false };
     const design = f.onWorker({ ...worker, ticketId: "pstack-design", title: "Design the conversation" });
@@ -353,6 +354,7 @@ test.each(["t3-code", "other"])("parallel build tools keep their own ticket and 
       f.onTrace({ run: "run", at: 1, type: "call.end", kind: "tool", call, status: "completed", result: "private text" }, "Edited.");
     }
     const [, first, second] = children;
+    for (const child of [first, second]) expect(child).toMatchObject({ parentId: children[0].id, background: false });
     const a = clientName === "t3-code" ? "pstack-design" : first.title;
     const b = clientName === "t3-code" ? "pstack-render" : second.title;
     expect(f.events.filter(e => e.type === "tool")).toMatchObject([
@@ -368,8 +370,9 @@ test.each(["t3-code", "other"])("parallel build tools keep their own ticket and 
   } finally { await f.close(); }
 });
 
-test("T3 build tools distinguish recovery and review roles without exposing the small change's internal ticket", async () => {
-  const f = await runningBuild("t3-code");
+test.each(["flat", "nested"])("T3 %s build tools distinguish recovery and review roles without exposing the small change's internal ticket", async layout => {
+  const nested = layout === "nested";
+  const f = await runningBuild("t3-code", nested);
   try {
     const worker = { slot: "implement", parent: "base", ticketId: "B", title: "Undo", correction: false } as const;
     const attempts = [
@@ -386,9 +389,15 @@ test("T3 build tools distinguish recovery and review roles without exposing the 
       finish({ status: "cancelled" });
     }
     const calls = f.events.filter(e => e.type === "tool" && e.status === "running");
-    expect(calls.map(e => e.title)).toEqual([
-      "Merge · B", "Correction · B", "Repair checks", "Agreed change", "Spec review", "Standards review",
-    ].map(label => label + " · Read project file"));
+    const [build, ...workers] = f.events.filter(e => e.type === "child" && e.status === "running");
+    const labels = ["Merge · B", "Correction · B", "Repair checks", "Agreed change", "Spec review", "Standards review"];
+    expect(calls).toHaveLength(labels.length);
+    for (const [i, label] of labels.entries()) {
+      const sibling = !nested && attempts[i].slot === "implement";
+      expect(workers[i].parentId).toBe(sibling ? undefined : build.id);
+      expect(workers[i].background).toBe(sibling);
+      expect(calls[i]).toMatchObject({ childId: workers[i].id, title: (sibling ? "" : label + " · ") + "Read project file" });
+    }
     expect(JSON.stringify(f.events)).not.toContain("internal");
   } finally { await f.close(); }
 });

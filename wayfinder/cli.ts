@@ -74,7 +74,7 @@ export function provider(args: string[], defaultBudget: BudgetProfile = "standar
       target.reasoning = level;
     }
     return open({ ...options, check, sources, context, hostTools: session?.tools, tuning, modelSizes });
-  }, { model: workflowModel, budget: configuredBudget });
+  }, { model: workflowModel, budget: configuredBudget, nestedWorkers: process.env.WAYFINDER_NESTED_WORKERS === "1" });
 }
 
 if (import.meta.main) {
