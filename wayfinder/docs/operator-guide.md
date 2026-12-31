@@ -448,17 +448,24 @@ shows it, and `/resume` brings it back without starting work. When you
 have the answer, reply in the same session. Saving the reviewed answer
 closes the question and can unlock the next step.
 
-While mapping, `/map` shows the draft and `/next` opens a ready question.
-Use `/next <title>` to select one. Before saving a map you can discard its
+**Review a draft in the thread.** Wayfinder shows a short summary and
+what saving will do. **Review full draft** opens a private Markdown copy
+outside the project. Use `/map full` to read it inline. The run has already
+ended. Come back whenever you like and use `/map` to see the summary again.
+
+Reply `save` to accept the displayed draft or use the exact
+`/review save <name>` command shown with it. Ask a question, describe
+an edit, or use `/review discard <name>` to drop the draft. Editing the
+Markdown file has no effect. A revised draft gets a new name and needs
+its own approval. Saving a decision never authorizes a build.
+
+With no pending draft, `/map` shows the current map and `/next` opens a ready
+question. Use `/next <title>` to select one. Before saving a map you can discard its
 draft and use `/back` to continue the interview. After saving, `/skip <reason>`
 proposes moving the current question out of scope. Discard the draft if
 you want to keep discussing it. Once saved, the ticket stays closed for
 this effort, even if an earlier answer changes. Start a new effort to
 bring it back into scope.
-You can ask “Why reopen this decision?” while the draft is pending.
-An explanation keeps that draft intact. A requested edit produces a new
-draft to review. Clients without forms can use the exact
-`/review save` or `/review discard` command shown with the draft.
 
 Researchers check committed files and approved pages. While a worker checks
 the billing terms, you can decide whether to email a receipt or try an
@@ -513,8 +520,8 @@ question or its prerequisites also lets the worker try again.
 
 The main conversation shows the current operation, including work the
 machine does itself. After you agree to the tests, **Save the agreed
-spec** finishes before **Break the spec into tickets** starts. A request
-for your approval has its own form.
+spec** finishes before **Break the spec into tickets** starts. Test and
+build approvals still have their own forms in clients that support them.
 
 Open **Research the decision map** in T3 to see how many lookups have
 finished. The count updates in place. Each lookup labels its tools and

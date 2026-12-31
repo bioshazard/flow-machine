@@ -24,6 +24,12 @@ function client(p: ReturnType<typeof project>, executor: Executor) {
   };
 }
 
+function readDraft(message: string) {
+  const link = message.match(/\[Review full draft\]\(<(file:[^>]+)>\)/);
+  if (!link) throw new Error("Missing full draft link in " + message);
+  return readFileSync(new URL(link[1]), "utf8").trimEnd();
+}
+
 test("asking why preserves the prototype proposal for a separate build approval and spec review", async () => {
   using p = project();
   const calls: string[] = [];
@@ -149,7 +155,20 @@ test("saving a meeting agenda leaves the lead unconfirmed and dependent work on 
     }
   });
   expect(await say("Help me prepare for the schools meeting.")).toContain(destination);
-  expect(await say("Yes, let's map the trial.", () => "save")).toContain(lead.question);
+  const trial = await say("Yes, let's map the trial.");
+  expect(trial).toContain("`save`");
+  expect(trial).toContain("/map full");
+  const full = readDraft(trial);
+  for (const detail of [destination, lead.question, rules.question, survey.question, "Which route should we try?"]) {
+    expect(full).toContain(detail);
+  }
+  expect(await say("/status")).toBe(trial);
+  expect(await say("/map")).toBe(trial);
+  expect(await say("/resume")).toBe(trial);
+  expect(await say("/map full")).toContain(full);
+  expect(await say("/tickets")).toContain("No saved tickets");
+  expect(calls).toEqual(["interview", "plan"]);
+  expect(await say("save")).toContain(lead.question);
   const pause = await say("I can offer to lead. Save my agenda and stop until the group meets.");
   expect(pause).toContain(agenda);
   expect(pause).toContain("still open");
@@ -166,6 +185,12 @@ test("saving a meeting agenda leaves the lead unconfirmed and dependent work on 
 
   const draft = await say(report);
   expect(draft).toContain(confirmed);
+  expect(draft).toContain("Saving closes this question");
+  expect(draft).toContain("Saving can start research");
+  const answer = readDraft(draft);
+  expect(answer).toContain(lead.question);
+  expect(answer).toContain(confirmed);
+  expect(await say("/map full")).toContain(answer);
   expect(await say("/tickets decision lead")).toContain("Trial lead · open");
   expect(calls.slice(4)).toEqual(["grill"]);
   const name = commandName(draft, "review save");
@@ -183,6 +208,41 @@ test("saving a meeting agenda leaves the lead unconfirmed and dependent work on 
   expect(await say("/tickets decision lead")).toContain(confirmed);
   expect(await say("/map")).not.toContain(agenda);
 }, 20_000);
+
+test("saving one answer stops at a new map draft, which can be discussed or discarded after reconnect", async () => {
+  using p = project();
+  const question = { id: "access", title: "Access", kind: "grilling", question: "Keep access until expiry?", blockedBy: [] };
+  const calls: string[] = [];
+  const say = client(p, async job => {
+    calls.push(job.slot);
+    switch (job.slot) {
+      case "interview": return { kind: "wayfinder", text: "Plan cancellation." };
+      case "plan": return { kind: "draft", text: "Settle access.", destination: "", notes: "", reopen: [],
+        questions: [question], fog: job.decisions.length ? [] : ["When paid access ends"] };
+      case "grill": return job.conversation.length
+        ? { kind: "answer", text: "Keep access through expiry.", followUp: [] }
+        : { kind: "ask", text: question.question, followUp: [] };
+      case "discuss": return { kind: "present", text: "Review this draft." };
+      default: throw new Error("Unexpected " + job.slot);
+    }
+  });
+  await say("Plan cancellation.");
+  await say("Yes.");
+  await say("save");
+  const answer = await say("Yes, until expiry.");
+  const amendment = await say("save");
+  const name = commandName(amendment, "review discard");
+  expect(name).not.toBe(commandName(answer, "review save"));
+  expect(readDraft(amendment)).toContain("Removed from unresolved topics\n- When paid access ends");
+  expect(amendment).toContain("Saving sends these decisions to the spec writer");
+  expect(await say("/review save " + commandName(answer, "review save"))).toContain("no longer current");
+  expect(await say("/status")).toBe(amendment);
+  expect(await say("yes")).toBe(amendment);
+  expect(await say("What would save do?")).toBe(amendment);
+  expect(await say("/review discard " + name)).toContain("Draft discarded");
+  expect(await say("/tickets decision access")).toContain("Keep access through expiry.");
+  expect(calls).toEqual(["interview", "plan", "grill", "grill", "plan", "discuss", "discuss"]);
+});
 
 test("a question preserves the saved plan and research across reconnects until a ticket split retires the revision", async () => {
   using p = project();
@@ -229,19 +289,26 @@ test("a question preserves the saved plan and research across reconnects until a
   const reviews: string[][] = [];
   function choose(options: string[]) {
     reviews.push(options);
-    return options.includes("save") ? "save" : options.includes("confirm") ? "confirm" : "plan";
+    return options.includes("confirm") ? "confirm" : "plan";
   }
   expect(await say("Plan cancellation.", choose)).toContain("Settle cancellation policy");
   expect(reviews).toHaveLength(0);
-  const round = await say("Yes, start with policy.", choose);
+  const chart = await say("Yes, start with policy.", choose);
+  expect(chart).toContain("/review save ");
+  expect(reviews).toEqual([]);
+  const round = await say("save", choose);
   expect(round).toContain("Keep access until expiry?");
   expect(round).toContain("`/research`");
   expect(round).not.toContain(p.base);
   expect(await say("/map")).toContain("/research terms");
   expect(await say("/research terms")).toContain("subscription.js@" + p.base);
-  const saved = await say("Yes, through expiry.", choose);
+  const answer = await say("Yes, through expiry.", choose);
+  expect(answer).toContain("Continue access through expiry.");
+  expect(reviews).toEqual([]);
+  expect(calls).toEqual(["interview", "plan", "research", "grill", "grill"]);
+  const saved = await say("save", choose);
   expect(saved).toContain("Plan saved. No work started.");
-  expect(reviews.map(c => c.includes("build"))).toEqual([false, false, false, true]);
+  expect(reviews).toEqual([["discuss", "confirm"], ["revise", "plan", "build"]]);
   expect(calls).toEqual(["interview", "plan", "research", "grill", "grill", "spec", "slice"]);
   const status = await say("/status");
   expect(status).toContain(spec.title);
@@ -261,7 +328,7 @@ test("a question preserves the saved plan and research across reconnects until a
   expect(map).not.toContain("subscription.js@" + p.base);
   const explanation = await say("Why does undo depend on cancellation?", choose);
   expect(explanation).toContain("Undo needs a scheduled cancellation to reverse.");
-  expect(reviews).toHaveLength(4);
+  expect(reviews).toHaveLength(2);
   expect(calls.slice(7)).toEqual(["interview"]);
   expect(await say("/status")).toBe(status);
   expect(await say("/map")).toBe(map);

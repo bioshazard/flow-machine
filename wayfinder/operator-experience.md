@@ -38,10 +38,19 @@ reviewing a map, during a build pause and after the review report arrives.
 These are situations a person can encounter. A small, well-defined change
 can go straight to approval. The person never has to pick a workflow.
 
-**Show the decision once, where the person can act on it.** If the client
-shows a form, put the proposal and its effects there. Use the next message
-for the outcome or the next question. A text-only client needs the same
-information alongside the commands to act on it.
+**Show the decision once, where the person can act on it.** A proposed
+map or answer belongs in the conversation. Summarize what would change
+and what saving will start. Link the full draft and offer `/map full` for
+people who want to read it in the thread.
+
+I can leave overnight, reopen the conversation and reply `save`. Time
+spent reading never counts against the run. Saving applies to the draft
+I saw. If it changed, show me how to review the replacement. Asking a
+question or opening the draft leaves it pending.
+
+When a later step uses a form, put the proposal and its effects there.
+Use the next message for the outcome or the next question. A text-only
+client needs the same information alongside the commands to act on it.
 
 ### “I just opened an empty folder.”
 

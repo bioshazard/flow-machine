@@ -100,7 +100,6 @@ export type Command =
   | { type: "verify"; origin: string }
   | { type: "resume" };
 
-export type MapChoice = (summary: string) => Promise<"save" | "discard" | "keep">;
 type Origin = { worker?: { base: string; commit: string } };
 export type Candidate = { id: string; parent: string; candidate: string } & Origin;
 export type Prototype = {
@@ -210,7 +209,6 @@ export type Ports = {
     locate(artifact: string, kind: Prototype["kind"]): string | undefined;
     verify(artifact: string, origin: string): Promise<void>;
   };
-  choose?: MapChoice;
   git: Integration;
   documents(cwd: string, notes: readonly Note[]): Promise<readonly string[]>;
   tickets: TicketStore;
@@ -274,9 +272,10 @@ export interface Effort {
   upgrade?(id: string): Promise<State>;
   readResearch?(ticketId: string): Promise<string | undefined>;
   researchIndex?(): { id: string; title: string; path?: string; draft?: boolean }[];
+  draftPath?(id: string): Promise<string | undefined>;
   prototypePath?(artifact: string, kind: Prototype["kind"]): string | undefined;
   readonly execution?: { build: "foreground" | "background"; research: "foreground" | "background" };
-  turn(command: Command, signal?: AbortSignal, choose?: MapChoice, build?: BuildControl): Promise<State>;
+  turn(command: Command, signal?: AbortSignal, build?: BuildControl): Promise<State>;
   abortResearch?(): void;
   close(): void | Promise<void>;
   setModel(model: string): void;

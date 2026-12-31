@@ -103,24 +103,31 @@ function changes(map: Planning, next: Planning) {
   ].filter(Boolean).join("\n\n");
 }
 
-export function preview(map: Planning, proposal: Proposal) {
-  const next = accept(map, proposal);
+export function decisionEffect(decision: Decision) {
+  return decision.kind === "exclude" ? "Saving excludes this question. Revisiting it requires a new effort."
+    : "Saving closes this question. Ask to save progress instead to keep it open.";
+}
+
+export function mapEffects(next: Planning, title = (name: string) => name) {
   const ready = frontier(next);
   const complete = !next.fog.length && next.decisions.length === next.questions.length;
+  const nextQuestion = ready.find(q => q.kind !== "research");
+  return [next.reassess && (next.decisions.length === next.questions.length
+    ? "Saving checks whether the remaining topics are already settled."
+    : "Saving pauses other questions for replanning."),
+    ready.some(q => q.kind === "research") && "Saving can start research on the project and approved sources.",
+    nextQuestion?.kind.startsWith("prototype-") && "Saving can prepare a private prototype for “" + title(nextQuestion.title) + "”.",
+    complete && "Saving sends these decisions to the spec writer. You’ll review tests before approving a build."].filter(Boolean).join("\n\n");
+}
+
+export function preview(map: Planning, proposal: Proposal) {
+  const next = accept(map, proposal);
   let detail;
   if (proposal.type === "chart") detail = [proposal.chart.text, map.revision ? changes(map, next) : overview(next)];
   else {
     const question = map.questions.find(q => q.id === proposal.decision.id)!;
     detail = [question.question, record(proposal.decision), showNotes(proposal.decision.notes ?? []),
-      proposal.decision.kind === "exclude" ? "Saving excludes this question. Revisiting it requires a new effort."
-        : "Saving closes this question. Ask to save progress instead to keep it open.",
-      constraints(map, question), list("Not yet specified", proposal.followUp)];
+      decisionEffect(proposal.decision), constraints(map, question), list("Not yet specified", proposal.followUp)];
   }
-  const nextQuestion = ready.find(q => q.kind !== "research");
-  return [...detail, next.reassess && (next.decisions.length === next.questions.length
-    ? "Saving checks whether the remaining topics are already settled."
-    : "Saving pauses other questions for replanning."),
-    ready.some(q => q.kind === "research") && "Saving can start research on the project and approved sources.",
-    nextQuestion?.kind.startsWith("prototype-") && "Saving can prepare a private prototype for “" + nextQuestion.title + "”.",
-    complete && "Saving sends these decisions to the spec writer. You’ll review tests before approving a build."].filter(Boolean).join("\n\n");
+  return [...detail, mapEffects(next)].filter(Boolean).join("\n\n");
 }

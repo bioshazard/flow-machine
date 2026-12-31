@@ -100,12 +100,13 @@ test("commands leave the proposed destination open and /back preserves the perso
   expect(back.approved).toBeUndefined();
 });
 
-test("a form failure leaves the exact draft reviewable, and only uncommitted planning can return to the interview", async () => {
+test("a chart waits for an exact review command and only unsaved planning can return to the interview", async () => {
   const f = fixture(draft([decision]), draft([decision]));
-  f.ports.choose = async () => { throw new Error("Disconnected"); };
   const first = await f.begin();
   expect(first.message).toContain(decision.question);
   expect(first.map?.pending?.id).toBeDefined();
+  expect(await f.turn({ type: "resume" })).toEqual(first);
+  expect((await f.say("/review save " + first.map!.pending!.id + " extra")).map).toEqual(first.map);
   expect((await f.turn({ type: "back" })).phase).toBe("mapping");
   await f.review("discard");
   const second = await f.say("Keep this scope");
@@ -248,14 +249,15 @@ test("reconciling earlier uncertainty can leave a real question open without a r
 test("new uncertainty blocks spec creation until the person approves a follow-up decision", async () => {
   const next = { ...decision, id: "reminder", title: "Reminder", blockedBy: [decision.id] };
   const f = fixture(draft([decision]), ask, { ...answer, followUp: ["Reminders"] }, draft([next]), ask, answer, { kind: "explain", text: "Use /map to save." });
-  f.ports.choose = async () => "save";
   await f.begin();
-  const fog = await f.say("Yes. We should also discuss reminders.");
+  await f.review();
+  await f.say("Yes. We should also discuss reminders.");
+  const fog = await f.review();
   expect(fog.message).toContain("Reminders");
   expect(fog.agreement).toBeUndefined();
   await f.say("A reminder when the subscription expires.");
+  await f.review();
   expect(f.jobs.at(-1)).toMatchObject({ slot: "grill", question: next, conversation: [], prerequisites: [{ id: "access" }] });
-  f.ports.choose = undefined;
   const decisionDraft = await f.say("Send one.");
   expect(decisionDraft.message).toContain("spec writer");
   expect(decisionDraft.agreement).toBeUndefined();
@@ -623,20 +625,21 @@ test("an operator can revise a settled policy and see the affected downstream an
     async prepare() { return { artifact: "example", commit: "demo", report: "Try variant B." }; },
     locate: () => "/private", async verify() {},
   };
-  f.ports.choose = async () => "save";
   await f.begin();
+  await f.review();
   expect(f.state.map!.active).toBe(channel.id);
-  await f.say("Web only");
-  await f.say("Keep paid access");
-  await f.say("Undo until expiry");
-  const mapped = await f.say("Keep B");
+  for (const reply of ["Web only", "Keep paid access", "Undo until expiry"]) {
+    await f.say(reply);
+    await f.review();
+  }
+  await f.say("Keep B");
+  const mapped = await f.review();
   expect(mapped.phase).toBe("mapped");
   expect(mapped.evidence).toMatchObject([{ questionId: "wording", commit: "demo", artifact: "example", verdict: "Use B's undo" }]);
   expect(f.jobs.find(job => job.slot === "grill" && job.question.id === "wording")).toMatchObject({
     prototype: { kind: "logic", artifact: "example", commit: "demo", report: "Try variant B." },
     conversation: [{ role: "user", text: "Keep B" }],
   });
-  f.ports.choose = undefined;
   const request = "Change access for annual subscriptions.";
   const edit = await f.say(request);
   expect(f.jobs.at(-1)).toMatchObject({ slot: "plan", conversation: [{ role: "user", text: request }] });
@@ -659,10 +662,10 @@ test("an invalid replan retries once and preserves the saved decisions and reque
   const change = { ...ask, kind: "replan", text: "Confirm undo behavior before handoff." };
   const invalid = draft([{ ...source, kind: "task", title: "Write the specification" }]);
   const f = fixture(draft([decision, undo]), ask, answer, ask, change, invalid, invalid, draft([undo]));
-  f.ports.choose = async () => "save";
   await f.begin();
-  const saved = (await f.say("Keep paid time.")).map!;
-  f.ports.choose = undefined;
+  await f.review();
+  await f.say("Keep paid time.");
+  const saved = (await f.review()).map!;
   const request = "Yes, include undo.";
   const paused = await f.say(request);
   expect(paused.message).toContain("Write the specification must unblock a decision.");
@@ -682,10 +685,10 @@ test("an invalid replan retries once and preserves the saved decisions and reque
 test("an edit requested while answering another question goes to map review", async () => {
   const f = fixture(draft([decision, undo]), ask, answer, ask, { ...ask, kind: "replan" },
     draft([{ ...decision, question: "Annual access?" }]), ask);
-  f.ports.choose = async () => "save";
   await f.begin();
+  await f.review();
   await f.say("Yes");
-  f.ports.choose = undefined;
+  await f.review();
   const amendment = await f.say("Wait, revisit access for annual subscriptions.");
   expect(amendment.message).toContain("Annual access?");
   expect(amendment.message).toContain("Reopen these decisions");

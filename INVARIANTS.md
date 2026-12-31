@@ -297,6 +297,13 @@ produce no update. Only token spend accumulates across calls.
 
 ### 6. Approval names an action and the exact work it covers
 
+**Waiting for a person to review a draft costs no agent time.** Wayfinder
+checkpoints a [map draft](wayfinder/application/planning.ts) and ends the
+run before showing it. Saving starts a [fresh run](wayfinder/test/acp-v2.test.ts)
+bound to the draft the person saw. A later edit needs its own approval.
+The linked Markdown is a copy for reading. Only the checkpoint supplies
+the proposed change.
+
 In Wayfinder, a question about a demo leaves its decision open.
 Agreeing to tests lets the machine draft tickets. Saving the resulting
 plan and authorizing a local build are separate acts. A ready ticket or

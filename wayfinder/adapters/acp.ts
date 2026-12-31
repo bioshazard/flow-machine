@@ -9,9 +9,10 @@ import { notesFor, showNotes } from "../application/documents.ts";
 import { isMappingInput, overview, preview } from "../application/mapping.ts";
 import { frontier, scope, verificationLabel } from "../domain/delivery.ts";
 import { canSummarize, hasProposal, proposalHint, proposalView, reviewSummary } from "./acp/proposal.ts";
+import { draftSummary } from "./acp/draft.ts";
 import { buildActivity } from "./acp/build.ts";
 import { researchActivity } from "./acp/research.ts";
-import type { Command, Effort, MapChoice, ObserveStep, ObserveWorker, Outcome, Review, State, Step, TicketRecord, Worker } from "../application/ports.ts";
+import type { Command, Effort, ObserveStep, ObserveWorker, Outcome, Review, State, Step, TicketRecord, Worker } from "../application/ports.ts";
 
 const budgetOptions = [
   { id: "standard", name: "Standard", description: "Shorter runs with up to two ticket workers at once." },
@@ -235,7 +236,7 @@ const commands = [
   { name: "plan", description: "Approve the plan without building", input: { hint: "Revision name" } },
   { name: "implement", description: "Review the current plan and choose whether to build locally" },
   { name: "build", description: "Review the plan or approve a specific revision for a local build", input: { hint: "Optional revision name to approve" } },
-  { name: "map", description: "Inspect decisions and sources, or review a pending draft" },
+  { name: "map", description: "Review the map or a pending draft", input: { hint: "Use full to read the entire draft" } },
   { name: "next", description: "Open a ready planning question", input: { hint: "Optional question title" } },
   { name: "skip", description: "Propose taking the active question out of scope", input: { hint: "Reason" } },
   { name: "back", description: "Leave a demo or return from an unsaved map to the interview" },
@@ -428,14 +429,8 @@ function display(state: State, effort: Effort, view: "status" | "form" | "messag
   const revision = state.revision && effort.aliases.name(state.revision);
   const latest = state.reviews?.at(-1);
   const status = view === "status";
-  // Only offer approval alongside the preview. Older checkpoints included
-  // the raw review commands after it.
-  const pending = phase === "mapping" && state.map?.pending;
-  const review = pending && preview(state.map!, pending.proposal);
-  const draft = pending && review && state.message.startsWith(review) && effort.aliases.name(pending.id);
   const message = [
-    draft ? review : presentation(state.message, state, effort),
-    draft && "Use `/review save " + draft + "` or `/review discard " + draft + "`.",
+    presentation(state.message, state, effort),
     status && (phase === "question" || phase === "testing") && notesFor(state).length > 0 &&
       "Use `/docs` to review the terms and decisions captured so far.",
     status && latest && latest.head === state.head && !state.decision && report(latest),
@@ -454,8 +449,8 @@ function display(state: State, effort: Effort, view: "status" | "form" | "messag
   }
   if (phase === "mapping") {
     const map = state.map;
-    if (status && !draft && !message.includes("/map")) return message + "\n\nUse `/map` to review planning decisions.";
-    if (map?.active && !pending && map.conversation.length === 1 && map.conversation[0].text === state.message) {
+    if (status && !map?.pending && !message.includes("/map")) return message + "\n\nUse `/map` to review planning decisions.";
+    if (map?.active && !map.pending && map.conversation.length === 1 && map.conversation[0].text === state.message) {
       const question = map.questions.find(q => q.id === map.active);
       if (map.decisions.some(d => d.researchRef && question?.blockedBy.includes(d.id))) {
         return message + "\n\nResearch notes · `/research`";
@@ -578,6 +573,29 @@ export function backend(models: Model[], connect: Connect, workflow?: { model: s
         // T3 shares discovered choices across sessions, even when this session is pinned.
         return { current: effort?.budget?.name ?? selected ?? workflow.budget, options: budgetOptions, locked: !!effort };
       }
+      // A reply is shorthand for the exact review command we last offered.
+      // A different session can replace a pending draft between prompts.
+      let offered: string | undefined;
+      async function present(state: State, owner: Effort, view: "message" | "status" | "full" = "message") {
+        const map = state.map;
+        if (state.phase !== "mapping" || !map?.pending || state.setup) {
+          offered = undefined;
+          return display(state, owner, view === "status" ? "status" : "message");
+        }
+        const { id, proposal } = map.pending;
+        const name = owner.aliases.name(id);
+        const full = view === "full";
+        const path = !full && await owner.draftPath?.(id).catch(() => undefined);
+        const link = path && "[Review full draft](<" + pathToFileURL(path).href + ">)";
+        const message = [
+          full ? preview(map, proposal) : draftSummary(map, proposal),
+          !full && (link ? link + " · `/map full`" : "Read the full draft with `/map full`."),
+          "Reply `save` to accept this draft, or tell me what to change.",
+          "`/review save " + name + "` · `/review discard " + name + "`",
+        ].filter(Boolean).join("\n\n");
+        offered = id;
+        return display({ ...state, message }, owner);
+      }
       const saved = effort?.state();
       const history = saved?.conversation.slice() ?? [];
       if (saved && effort) {
@@ -589,7 +607,7 @@ export function backend(models: Model[], connect: Connect, workflow?: { model: s
         for (const [i, entry] of history.entries()) {
           if (entry.role === "assistant") history[i] = { ...entry, text: presentation(entry.text, saved, effort) };
         }
-        history.push({ role: "assistant", text: display(saved, effort, "status") });
+        history.push({ role: "assistant", text: await present(saved, effort, "status") });
       }
       return {
         models: models.map(m => ({ ...m, images: false })), commands: background ? [...commands, ...buildCommands] : commands, history,
@@ -620,7 +638,7 @@ export function backend(models: Model[], connect: Connect, workflow?: { model: s
             if (!upgrade[1] || !effort.upgrade) return write("Use `/upgrade <source session ID>`. Find the ID with `/ids` in the original session.");
             const copy = await effort.upgrade(upgrade[1]);
             signal.throwIfAborted();
-            if (copy.phase !== "approval") return write(display(copy, effort));
+            if (copy.phase !== "approval") return write(await present(copy, effort));
             const count = copy.tickets!.length;
             const decisions = copy.map?.decisions.length;
             return write([
@@ -729,6 +747,13 @@ export function backend(models: Model[], connect: Connect, workflow?: { model: s
               .join("\n\n---\n\n") || "No completed reviews yet.");
           }
           const action = input.trim();
+          if (action === "/map full") {
+            if (current.phase !== "mapping" || !current.map?.pending) return write("No pending draft. Use `/map` to inspect the map.");
+            return write(await present(current, effort, "full"));
+          }
+          if (current.phase === "mapping" && current.map?.pending && (action === "/map" || action === "/resume")) {
+            return write(await present(current, effort));
+          }
           const control = /^\/(pause|stop)$/.exec(action)?.[1] ??
             (build.session.running && /^(pause|stop) (?:the )?build[.!]?$/i.exec(action)?.[1].toLowerCase());
           if (control) {
@@ -767,37 +792,29 @@ export function backend(models: Model[], connect: Connect, workflow?: { model: s
             if (current.phase !== "new" || !fork) return write("Copy a " + kind + " into a new effort only.");
             const state = await fork(source);
             signal.throwIfAborted();
-            if (kind === "map") return write(display(state, effort));
+            if (kind === "map") return write(await present(state, effort));
             command = { type: "review", state };
           } else if ((input.trim() === "/build" || input.trim() === "/implement") && choose &&
               !current.setup && current.revision && (current.phase === "approval" || current.phase === "planned")) {
             command = { type: "review", state: current };
-          } else command = parse(input.trim(), current, effort.aliases);
+          } else if (current.phase === "mapping" && /^save(?: it| and continue)?[.!]?$/i.test(action)) {
+            if (!current.map?.pending) return write("No pending draft. Use `/map` to inspect the map.");
+            if (current.map.pending.id !== offered) return write("The draft changed. Use `/map` to review it before saving.");
+            command = { type: "say", text: "/review save " + offered };
+          } else command = parse(action, current, effort.aliases);
           if (!command) {
             if (input.trim() !== "/status") return write("No action taken. Use `/status` for the current choices.");
-            return write(display(current, effort, "status"));
+            return write(await present(current, effort, "status"));
           }
           active = new AbortController();
           const turn = AbortSignal.any([signal, active.signal]);
           try {
-            let reviewedDraft = false;
-            const reviewMap: MapChoice | undefined = choose && (async summary => {
-              turn.throwIfAborted();
-              const choice = await choose(summary, [
-                { value: "save", label: "Save and continue planning" },
-                { value: "keep", label: "Leave draft pending" },
-                { value: "discard", label: "Discard draft" },
-              ]);
-              turn.throwIfAborted();
-              reviewedDraft = true;
-              return choice === "save" || choice === "discard" ? choice : "keep";
-            });
             const owner = effort;
             const run = (request: Command) => {
               const delivery = request.type === "approve" && request.build || request.type === "resume";
               const lifetime = background && delivery ? owner.execution?.build : undefined;
               return build.session.run(lifetime ?? "foreground", turn,
-                (signal, control) => owner.turn(request, signal, reviewMap, control));
+                (signal, control) => owner.turn(request, signal, control));
             };
             const launched = () => write("Building in the background. Ask for progress, use `/pause` to finish current work or `/stop` to interrupt it.");
             let next = command.type === "review" ? command.state : await run(command);
@@ -810,7 +827,7 @@ export function backend(models: Model[], connect: Connect, workflow?: { model: s
               ]);
               turn.throwIfAborted();
               if (choice !== "initialize") return write("Git setup deferred. Use `/resume` when you’re ready.");
-              next = await effort.turn({ type: "initialize", id: next.setup.id }, turn, reviewMap);
+              next = await effort.turn({ type: "initialize", id: next.setup.id }, turn);
               turn.throwIfAborted();
             }
             if (next.discussion && (command.type === "say" || current.phase === "interviewing")) {
@@ -826,8 +843,6 @@ export function backend(models: Model[], connect: Connect, workflow?: { model: s
               if (!next) return launched();
               turn.throwIfAborted();
             }
-            // Forms are already visible to the operator. Only the result belongs in chat.
-            if (reviewedDraft && next.map?.pending) return write("Draft pending. Review it with `/map`.");
             if (next.phase === "testing" && next.testingId && choose) {
               const choice = await choose(next.message, [
                 { value: "discuss", label: "Keep discussing" },
@@ -864,9 +879,16 @@ export function backend(models: Model[], connect: Connect, workflow?: { model: s
               if (next.phase === "planned") return write(savedPlan(next, effort, true));
             }
             const showSources = input.trim() === "/map" && next.phase === "mapping" && !next.map?.pending;
-            return write([display(next, effort), showSources && sources(next, effort)].filter(Boolean).join("\n\n"));
+            // A stale command or /back can leave the same draft pending. Preserve
+            // the workflow's explanation instead of presenting it as a new offer.
+            const unchanged = next.map?.pending && next.map.pending.id === current.map?.pending?.id;
+            const message = unchanged && action.startsWith("/") ? display(next, effort) : await present(next, effort);
+            return write([message, showSources && sources(next, effort)].filter(Boolean).join("\n\n"));
           } catch (error) {
             if (error instanceof TicketUnavailable) return write(error.message);
+            if (error instanceof Error && error.message === "Wall time exhausted." && effort.state().phase === "mapping") {
+              throw new Error("Planning timed out. Use /resume to continue from the last checkpoint.", { cause: error });
+            }
             throw error;
           } finally { active = undefined; }
         },

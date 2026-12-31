@@ -44,7 +44,7 @@ for (const outcome of ["candidate", "question", "blocked"] as const) {
     try {
       const tests = await app.turn({ type: "say", text: spec.title });
       const plan = await app.turn({ type: "confirmTesting", id: tests.testingId! });
-      const stopped = await app.turn({ type: "approve", revision: plan.revision!, build: true }, undefined, undefined, build);
+      const stopped = await app.turn({ type: "approve", revision: plan.revision!, build: true }, undefined, build);
       expect(workers.sort()).toEqual(["A", "B"]);
       expect(stopped.integrated).toMatchObject([{ id: "A" }]);
       expect(app.state()).toEqual(stopped);

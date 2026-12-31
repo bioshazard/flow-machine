@@ -23,6 +23,7 @@ import { locate, prototypeReader, prototypes } from "./adapters/prototypes.ts";
 import { researchPool } from "./application/research.ts";
 import { saveCheckpoint } from "./application/tickets.ts";
 import { settledDecisions } from "./application/evidence.ts";
+import { preview } from "./application/mapping.ts";
 import { projectCommands } from "./domain/delivery.ts";
 import { buildDialogue } from "./application/dialogue.ts";
 import { workflow } from "./application/machine.ts";
@@ -224,6 +225,12 @@ export function open(options: Options): Effort & { composition: string } {
         const decision = settledDecisions(state).find(d => d.id === ticketId);
         if (decision?.researchRef) return objects.get(decision.researchRef);
       },
+      async draftPath(id) {
+        const { phase, map } = store.read();
+        if (phase !== "mapping" || !map?.pending || map.pending.id !== id || !objects.localPath) return;
+        const ref = await objects.put(preview(map, map.pending.proposal));
+        if (store.read().map?.pending?.id === id) return objects.localPath(ref);
+      },
       prototypePath: (artifact, kind) => locate(demos.dir, artifact, kind),
       get discussBuild() { return discussion?.ask; },
       get model() { return store.model; },
@@ -231,7 +238,7 @@ export function open(options: Options): Effort & { composition: string } {
         if (active) throw new Error("Cannot change models during a turn.");
         store.setModel(value);
       },
-      async turn(command, caller = new AbortController().signal, choose, build) {
+      async turn(command, caller = new AbortController().signal, build) {
         if (closing || active) throw new Error("Effort is closed or busy.");
         active = Promise.withResolvers<void>();
         caller = AbortSignal.any([caller, lifetime.signal]);
@@ -291,7 +298,7 @@ export function open(options: Options): Effort & { composition: string } {
               project: { root: repo, effort: pin.process }, git, ...commands, tickets, objects, documents: options.documents ?? documents,
               save: store.save, planningHistory: store.planningHistory,
               signal, onWorker, onStep, progress, revision, implementationWorkers: runtime.budget.implementationWorkers,
-              build: delivery, choose, invoke, prototype: prototypes({ ...demos, invoke, signal }),
+              build: delivery, invoke, prototype: prototypes({ ...demos, invoke, signal }),
             }, state, command);
             const actor = createActor(machine, { inspect: inspectSession(session) });
             const output = toPromise(actor);

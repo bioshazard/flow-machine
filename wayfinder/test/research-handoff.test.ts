@@ -33,7 +33,8 @@ function setup({ repo, dir }: ReturnType<typeof project>, exhaust: number[]) {
     const app = connect();
     try {
       await app.turn({ type: "say", text: "Plan cancellation." });
-      const state = await app.turn({ type: "say", text: "Yes" }, undefined, async () => "save");
+      const draft = await app.turn({ type: "say", text: "Yes" });
+      const state = await app.turn({ type: "say", text: "/review save " + draft.map!.pending!.id });
       expect(app.tickets.read("decision", terms.id)?.status).toBe("open");
       expect(state.map?.decisions).toEqual([]);
       expect(state.message).toContain("Research paused");

@@ -1,5 +1,5 @@
-import { expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { expect, spyOn, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { client, ndJsonStream, SessionUpdate } from "@agentclientprotocol/sdk/experimental/v2";
 import { createFauxCore, fauxAssistantMessage as reply, fauxToolCall } from "@earendil-works/pi-ai";
@@ -7,6 +7,7 @@ import { createAgent } from "../../lib/acp/index.ts";
 import type { HostTools } from "../../lib/host-tools.ts";
 import { snapshotArtifact } from "../../lib/artifacts.ts";
 import { createPi } from "../../lib/pi.ts";
+import type { Trace } from "../../lib/runshape/sdk/index.ts";
 import { backend } from "../adapters/acp.ts";
 import type { Effort, Job } from "../application/ports.ts";
 import { piExecutor } from "../adapters/pi.ts";
@@ -52,14 +53,19 @@ function connect(app: ReturnType<typeof backend>, decisions: string[]) {
   return { peer, rpc, start, send, updates, forms, drained: drained.promise, get idle() { return idle.promise; } };
 }
 
-test("17 background lookups leave one research session above the unanswered question", async () => {
+test("a map can wait overnight before save starts 17 background lookups in one research session", async () => {
   using p = project();
   const release = Promise.withResolvers<void>();
+  const runs: Trace[] = [];
   const questions = Array.from({ length: 17 }, (_, i) => ({
     id: "region-" + i, title: "Region " + i, kind: "research", question: "Which terms apply?", blockedBy: [],
   }));
   const app = backend([{ id: "fixture", name: "Test", images: false }], options => open({
     ...options, dir: p.dir, check: ["true"],
+    onTrace(event, detail) {
+      if (event.type === "run.start" || event.type === "run.end") runs.push(event);
+      options.onTrace(event, detail);
+    },
     async executor(job, _instructions, _model, _cwd, _signal, hooks) {
       switch (job.slot) {
         case "interview": return { kind: "wayfinder", text: "Plan cancellation." };
@@ -77,7 +83,7 @@ test("17 background lookups leave one research session above the unanswered ques
       }
     },
   }));
-  const t3 = connect(app, ["save"]);
+  const t3 = connect(app, []);
   try {
     const parent = await t3.start(p.repo);
     await t3.send("Plan cancellation.");
@@ -85,6 +91,32 @@ test("17 background lookups leave one research session above the unanswered ques
     await t3.send("Yes.");
     await t3.idle;
     const timeline = (id: string) => t3.updates.filter(u => u.sessionId === id).map(u => u.update);
+    expect(t3.forms).toEqual([]);
+    expect(timeline(parent).at(-1)).toMatchObject({ state: "idle", stopReason: "end_turn" });
+    expect(timeline(parent).filter(SessionUpdate.isSubagentUpdate)).toEqual([]);
+    expect(timeline(parent).filter(SessionUpdate.isToolCallUpdate).some(u => u.name === "flow.saveMap")).toBe(false);
+    const draft = timeline(parent).filter(SessionUpdate.isAgentMessageChunk).at(-1)?.content;
+    if (draft?.type !== "text" || typeof draft.text !== "string") throw new Error("Expected a map draft in chat");
+    expect(draft.text).toContain("19 open questions");
+    expect(draft.text).toContain("Saving can start research");
+    expect(draft.text).toContain("`save`");
+    expect(draft.text).not.toContain("Region 16");
+    const url = new URL(draft.text.match(/\[Review full draft\]\(<(file:[^>]+)>\)/)![1]);
+    const full = readFileSync(url, "utf8");
+    for (const q of questions) expect(full).toContain(q.title + " (research) · " + q.question);
+    expect(full).toContain("Unify the rules?");
+    expect(full).toContain("Web only?");
+    const draftEnd = runs.at(-1)!;
+    expect(draftEnd).toMatchObject({ type: "run.end", status: "continued", checkpoint: expect.any(String) });
+    const beforeSave = runs.length;
+    // Jump beyond the run deadline on the same open connection.
+    const now = performance.now.bind(performance);
+    using clock = spyOn(performance, "now").mockImplementation(() => now() + 12 * 60 * 60_000);
+    await t3.send("save");
+    await t3.idle;
+    expect(runs[beforeSave]).toMatchObject({ type: "run.start", previous: draftEnd.run });
+    expect(runs[beforeSave].run).not.toBe(draftEnd.run);
+    expect(t3.forms).toEqual([]);
     const groups = timeline(parent).filter(SessionUpdate.isSubagentUpdate);
     expect(groups.map(g => g.title)).toEqual(["Research the decision map"]);
     const group = groups[0].sessionId;

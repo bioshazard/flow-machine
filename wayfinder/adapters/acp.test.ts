@@ -47,9 +47,9 @@ async function session(resume = false, saved?: State, respond?: Effort["turn"], 
       },
       abortResearch() { researchAborts++; },
       close() { closed = true; },
-      async turn(command, signal, choose, build) {
+      async turn(command, signal, build) {
         commands.push(command);
-        if (respond) return Object.assign(state, await respond(command, signal, choose, build));
+        if (respond) return Object.assign(state, await respond(command, signal, build));
         if (command.type === "say") {
           Object.assign(state, { phase: "approval", base: "start", revision: "abc", message: "Plan abc" });
         } else if (command.type === "approve" && !command.build) {
@@ -327,7 +327,7 @@ test("child attempts have separate identities, bounded assignments and checked o
 
 async function runningBuild(clientName: string, nestedWorkers = false) {
   const release = Promise.withResolvers<void>();
-  const f = await session(true, plan("approval"), async (_, __, ___, build) => {
+  const f = await session(true, plan("approval"), async (_, __, build) => {
     build!.started();
     await release.promise;
     return plan("planned");
@@ -434,10 +434,7 @@ function mapping(): State {
 }
 
 test("only forward Wayfinder input while mapping, keeping stale SDLC approvals out of the conversation", async () => {
-  const f = await session(true, mapping(), async (_, __, choose) => {
-    expect(choose).toBeUndefined();
-    return mapping();
-  });
+  const f = await session(true, mapping(), async () => mapping());
   try {
     const status = await f.send("/status");
     expect(status).toContain("/map");
@@ -455,36 +452,60 @@ test("only forward Wayfinder input while mapping, keeping stale SDLC approvals o
   } finally { await f.app.close(); }
 });
 
-test("a Wayfinder choice never approves a build, even when the same turn yields a proposal", async () => {
-  const decisions: string[] = [];
-  const f = await session(false, undefined, async (_, __, choose) => {
-    const decision = await choose!("Save the cancellation rule?");
-    decisions.push(decision);
-    return decision === "save"
-      ? { ...mapping(), phase: "approval", base: "start", message: "Implement cancellation", revision: "abc" }
-      : mapping();
-  });
+function pendingDraft(): State {
+  const question = { id: "billing", title: "Cancellation", kind: "grilling" as const, question: "Who can cancel?", blockedBy: [] };
+  return { ...mapping(), map: {
+    destination: "Plan cancellation", notes: "", fog: [], conversation: [], serial: 1, revision: 1,
+    questions: [question], decisions: [], active: question.id,
+    pending: { id: "draft", proposal: { type: "decision", followUp: [],
+      decision: { id: question.id, title: question.title, text: "Owners only.", citations: [], kind: "answer" } } },
+  } };
+}
+
+test("a map reply never authorizes a build, even if saving leads straight to a build proposal", async () => {
+  const f = await session(true, pendingDraft(), async () => ({
+    ...mapping(), phase: "approval", base: "start", message: "Implement cancellation", revision: "abc",
+  }));
   try {
-    await f.send("Plan subscription changes", async () => undefined);
-    await f.send("/map", async () => "build");
-    await f.send("/map", async () => "discard");
-    await expect(f.send("/map", async () => { await f.app.abort(); return "save"; })).rejects.toThrow();
     const forms: string[] = [];
-    const proposal = await f.send("Owners only", async (message, choices) => {
+    const draft = await f.send("/resume", async message => { forms.push(message); return "build"; });
+    expect(draft).toContain("Owners only.");
+    expect(draft).toContain("/map full");
+    expect(draft).not.toContain("file:");
+    expect(await f.send("/map full")).toContain("Who can cancel?");
+    expect(forms).toEqual([]);
+    const proposal = await f.send("Save it.", async (message, choices) => {
       forms.push(message);
-      if (forms.length === 1) {
-        expect(choices.map(c => c.value)).toEqual(["save", "keep", "discard"]);
-        return "save";
-      }
       expect(choices.map(c => c.value)).toEqual(["revise", "plan", "build"]);
       return undefined;
     });
-    expect(decisions).toEqual(["keep", "keep", "discard", "save"]);
-    expect(forms).toEqual(["Save the cancellation rule?", expect.stringContaining("Implement cancellation")]);
-    expect(proposal).not.toContain(forms[1]);
+    expect(forms).toEqual([expect.stringContaining("Implement cancellation")]);
+    expect(proposal).not.toContain(forms[0]);
     expect(proposal).toContain("/implement");
-    await f.send("/review save draft");
-    expect(f.commands.map(c => c.type)).toEqual(["say", "say", "say", "say", "say"]);
+    expect(f.commands).toEqual([{ type: "say", text: "/review save draft" }]);
+  } finally { await f.app.close(); }
+});
+
+test("a save reply cannot accept another session's replacement draft", async () => {
+  const state = pendingDraft();
+  const f = await session(true, state, async () => mapping());
+  try {
+    expect(f.app.history.at(-1)?.text).toContain("/review save draft");
+    state.map!.pending!.id = "new-draft";
+    expect(await f.send("save")).toContain("draft changed");
+    expect(f.commands).toEqual([]);
+    expect(await f.send("/map")).toContain("/review save new-draft");
+    await f.send("Save and continue");
+    expect(f.commands).toEqual([{ type: "say", text: "/review save new-draft" }]);
+  } finally { await f.app.close(); }
+});
+
+test("an actual planning timeout points back to the checkpoint without retrying", async () => {
+  const f = await session(true, pendingDraft(), async () => { throw new Error("Wall time exhausted."); });
+  try {
+    await expect(f.send("save")).rejects.toThrow("Use /resume");
+    expect(await f.send("/resume")).toContain("/review save draft");
+    expect(f.commands).toHaveLength(1);
   } finally { await f.app.close(); }
 });
 

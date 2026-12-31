@@ -38,7 +38,8 @@ function scenario({ repo, dir }: ReturnType<typeof project>, mode: "independent"
   const connect = (resume = false) => open({ repo, dir, id: "cancel", check: ["true"], executor, resume });
   async function saveChart(app: Effort, signal?: AbortSignal) {
     await app.turn({ type: "say", text: "Plan cancellation." });
-    return app.turn({ type: "say", text: "Yes." }, signal, async () => "save");
+    const draft = await app.turn({ type: "say", text: "Yes." }, signal);
+    return app.turn({ type: "say", text: "/review save " + draft.map!.pending!.id }, signal);
   }
   async function begin(app: Effort) {
     // Let a serial implementation finish instead of hanging.

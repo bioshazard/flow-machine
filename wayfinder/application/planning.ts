@@ -72,18 +72,14 @@ export async function planning(ports: Ports, state: State, command: Command, sav
     return { kind, brief, report, artifact, commit };
   }
 
-  async function review(choice?: "save" | "discard"): Promise<State> {
+  async function review(action: "save" | "discard"): Promise<State> {
     const { proposal } = map.pending!;
-    const summary = preview(map, proposal);
-    checkpoint(summary);
-    const action = choice ?? await ports.choose?.(summary).catch(() => undefined);
     signal.throwIfAborted();
     if (action === "discard") {
       const { pending, ...rest } = map;
       map = rest;
       return ask("Draft discarded. What should change?");
     }
-    if (action !== "save") return state;
     if (proposal.type === "decision" && proposal.decision.kind === "answer") {
       const { id: questionId, text: verdict } = proposal.decision;
       const demo = demoFor(map.questions.find(q => q.id === questionId)!);
@@ -108,7 +104,7 @@ export async function planning(ports: Ports, state: State, command: Command, sav
     const serial = map.serial + 1;
     const id = ports.revision([state.conversation, map.revision, serial, proposal]);
     map = { ...map, serial, pending: { id, proposal } };
-    return review();
+    return checkpoint(preview(map, proposal));
   }
 
   async function survey(validationError?: string): Promise<State> {
@@ -261,7 +257,7 @@ export async function planning(ports: Ports, state: State, command: Command, sav
     return review(action === "save" ? "save" : "discard");
   }
   if (map.pending) {
-    if (text === "/map" || command.type === "resume") return review();
+    if (text === "/map" || command.type === "resume") return checkpoint(preview(map, map.pending.proposal));
     if (!text || text.startsWith("/")) return checkpoint("Use /map to review the draft.");
     const request = { role: "user", text } as const;
     const proposal = map.pending.proposal;
@@ -270,7 +266,7 @@ export async function planning(ports: Ports, state: State, command: Command, sav
       : map.revision ? overview(map) : "";
     const result = await invoke({ slot: "discuss", situation: "map", context: [summary, background].filter(Boolean).join("\n\n"),
       conversation: [...(discussion ?? []), request] });
-    if (result.kind === "present") return review();
+    if (result.kind === "present") return checkpoint(summary);
     if (result.kind === "explain") return save({ ...state, discussion: [request, { role: "assistant", text: result.text }] });
     if (result.kind !== "revise") throw new Error("A draft must be reviewed explicitly.");
     const { pending, ...rest } = map;
