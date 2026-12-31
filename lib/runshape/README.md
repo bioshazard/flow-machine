@@ -213,6 +213,14 @@ from identified verifiers. Your application owns the fixture and verdict.
 See the [Wayfinder runner](../../wayfinder/test/compare.ts) and
 [case study](../../wayfinder/case-study.md).
 
+When the order of events matters, use [`verificationReport`](eval/verification.ts).
+Pass the expected outcome for each scenario and one execution result per
+scenario. Every result must identify the same verifier, graph, composition
+and environment. A wrong outcome or a deviation rejects the candidate.
+Missing or mixed evidence yields no decision. [Stately Wayfinder](../../stately-wayfinder/README.md)
+shows how a build can pass every project check and still violate the
+operator's instruction to save the plan.
+
 ## Reuse a reviewer
 
 Start with a patch and an acceptance criterion. In delivery, a worker

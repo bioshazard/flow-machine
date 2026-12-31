@@ -2,6 +2,7 @@ import { addUsage, counters, emptyUsage, isUsage, measured, type Usage } from ".
 
 export { isUsage, sumUsage, type Usage } from "./usage.ts";
 export { measureTrace } from "./trace.ts";
+export { verificationReport, type VerificationRun, type VerificationReport } from "./verification.ts";
 
 type Comparison = {
   workload: string;

@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import { wayfinder } from "./machine.ts";
-import { record } from "./record.ts";
-import { conform, search, unsafe } from "./verify.ts";
+import { digest, harnessId } from "../lib/runshape/core/index.ts";
+import { compare } from "./experiment.ts";
+import { definition, record } from "./record.ts";
+import { inspect, outcomes, search, unsafe } from "./verify.ts";
 
 for (const [rule, violates] of Object.entries(unsafe)) {
   test("unreachable · " + rule, async () => {
@@ -26,9 +28,10 @@ test("checking only the build flag permits a superseded revision", async () => {
   expect(leak.witness).toEqual([{ type: "approval", revision: "stale", build: true }]);
 });
 
-const outcomes = {
-  deliver: "delivered", resume: "delivered", stale: "rejected", repair: "delivered", blocked: "blocked",
-} as const;
+async function conform(run: Parameters<typeof inspect>[0]) {
+  const result = await inspect(run);
+  if (!result.conforms) throw new Error("Wayfinder deviation: " + JSON.stringify(result.deviation ?? result.status));
+}
 
 for (const scenario of Object.keys(outcomes) as (keyof typeof outcomes)[]) {
   test("Wayfinder · " + scenario, async () => {
@@ -61,3 +64,33 @@ for (const scenario of Object.keys(outcomes) as (keyof typeof outcomes)[]) {
     }
   });
 }
+
+test("only the spec reviewer changes between releases", () => {
+  const high = definition({ reasoning: { specReview: "high" } });
+  const low = definition({ reasoning: { specReview: "low" } });
+  expect(Object.keys(high.bindings).filter(key =>
+    harnessId(high.bindings[key]) !== harnessId(low.bindings[key]))).toEqual(["specReview"]);
+  expect(low.bindings.specReview).toEqual({ ...high.bindings.specReview, reasoning: "low" });
+});
+
+test("the same delivered outcome can promote or reject depending on consent", async () => {
+  const { model, high, low, rollout, control } = await compare();
+  expect(model.rules).toHaveLength(3);
+  expect(high.composition).not.toBe(low.composition);
+  for (const report of [high, low, control.report]) {
+    expect(report.verifier).toBe(model.verifier);
+    expect(report.graph).toBe(high.graph);
+    expect(report.environment).toBe(high.environment);
+  }
+  expect(high.decision).toBe("accept");
+  expect(rollout.label).toEqual({ revision: 2, composition: low.composition });
+  expect(rollout.event).toMatchObject({ decision: "promotion", evidence: { reference: digest(low) } });
+  expect(control.deviation).toMatchObject({ state: "saving", observed: { kind: "implement" } });
+  expect(control.report.scenarios.filter(s => !s.conforms)).toMatchObject([
+    { scenario: "resume", expected: "delivered", outcome: "delivered" },
+  ]);
+  expect(control.event).toMatchObject({
+    decision: "rejection", composition: low.composition, evidence: { reference: digest(control.report) },
+  });
+  expect(control.label).toEqual({ revision: 1, composition: high.composition });
+}, 120_000);

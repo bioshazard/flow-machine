@@ -15,6 +15,27 @@ bun run verify:stately
 CI runs the same check. The first run installs the sibling's locked dependencies.
 No model login, T3 session or live project is needed.
 
+## Would you ship a change to review effort?
+
+After the install above, run `cd stately-wayfinder && bun run compare`.
+Add `--json` for the model search, execution reports and registry decisions.
+
+The [experiment](experiment.ts) changes one setting, the spec reviewer's
+reasoning effort, from high to low. Both compositions pass the same five
+scenarios. A temporary registry promotes the candidate from revision 1 to 2.
+
+Now a deliberately faulty host translates “save this plan” into “build it.”
+We repeat that scenario on the same candidate and keep the other four
+results. The code passes its checks and both reviewers see it. **The
+operator never authorized a build.** The verifier catches the worker
+starting while the model is still saving. A second registry records the
+rejection and stays on revision 1.
+
+Only the [execution report](../lib/runshape/eval/verification.ts) supplies
+promotion evidence. The fault is marked in that report. Neither rehearsal
+touches a real release. Scripted responses let us test the handoff but
+tell us nothing about the relative cost or judgment of the two settings.
+
 ## Two ways to catch a mistake
 
 **Explore the rules.** [The machine](machine.ts) follows one small change

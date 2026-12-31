@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "compare": "bun experiment.ts",
     "verify": "tsc --noEmit && bun test --timeout 30000 ./checks.ts"
   },
   "dependencies": {

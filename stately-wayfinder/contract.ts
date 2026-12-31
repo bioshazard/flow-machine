@@ -10,3 +10,10 @@ export type Observation =
   | { kind: "returned"; outcome: "delivered" | "blocked" | "rejected"; head?: string };
 
 export type Recording = { revision: string; observations: Observation[] };
+
+export type TracedRecording = Recording & {
+  composition: string;
+  environment: string;
+  graph: string;
+  reference: string;
+};

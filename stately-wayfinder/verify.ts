@@ -1,6 +1,6 @@
 import { canReach, checkConformance } from "@statelyai/agent/testing";
 import type { SnapshotFrom } from "xstate";
-import type { Recording } from "./contract.ts";
+import type { Recording, Scenario } from "./contract.ts";
 import { wayfinder } from "./machine.ts";
 
 // Enumerate both sides of each identity check. Real runs use actual revisions
@@ -32,7 +32,11 @@ export function search(target: string | ((s: Snapshot) => boolean), machine = wa
   return canReach(machine, target, domain);
 }
 
-export async function conform({ revision, observations }: Recording) {
+export const outcomes = {
+  deliver: "delivered", resume: "delivered", stale: "rejected", repair: "delivered", blocked: "blocked",
+} as const satisfies Record<Scenario, string>;
+
+export async function inspect({ revision, observations }: Recording) {
   const report = await checkConformance(wayfinder, {
     input: { revision }, observations, actors: {},
     events: {
@@ -49,7 +53,5 @@ export async function conform({ revision, observations }: Recording) {
     },
   });
   // Idle is a valid prefix to Stately, but these recordings claim a full run.
-  if (!report.conforms || report.status !== "done") {
-    throw new Error("Wayfinder deviation: " + JSON.stringify(report.deviation ?? report.status));
-  }
+  return { conforms: report.conforms && report.status === "done", deviation: report.deviation, status: report.status };
 }
