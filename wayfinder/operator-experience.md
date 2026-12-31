@@ -169,8 +169,12 @@ work. The source plan stays untouched.
 
 ### “I need to try that.”
 
-The agent proposes a small experiment. A question about timing gets a
-runnable example. A question about layout gets alternatives in the app.
+The agent can propose a small experiment. The person can also ask for
+one midway through an interview, even if the saved map has no prototype
+planned. Keep the question open while they try it.
+
+A question about timing gets a runnable example. A question about layout
+gets alternatives in the app.
 The person sees what the experiment can settle and what they have to run.
 They can decline, try it, combine ideas or return to the question.
 “What does this button do?” keeps the example open. Asking to try a

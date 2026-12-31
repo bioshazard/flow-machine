@@ -416,7 +416,8 @@ interviewer its URL. The scout can read that issue for you.
 
 ### Try one decision
 
-For example, ask “What happens if I undo cancellation after renewal?
+You can ask for a prototype midway through an interview without changing
+the map. For example, ask “What happens if I undo cancellation after renewal?
 Let me try it.” A [logic prototype](../adapters/prototypes.ts) is a single
 offline HTML file. Ask “What does undo do here?” and the demo stays open.
 Ask for another scenario to try a replacement. When you know what you want,

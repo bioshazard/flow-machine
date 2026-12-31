@@ -5,6 +5,7 @@ import { digest } from "../../lib/runshape/core/index.ts";
 import { notesFor } from "../application/documents.ts";
 import { planning } from "../application/planning.ts";
 import type { Command, Job, Ports, State } from "../application/ports.ts";
+import { validateGrill } from "../domain/contracts.ts";
 import { accept, frontier, planSchema, validateChart, type Chart, type Planning, type Question } from "../domain/planning.ts";
 
 const decision: Question = { id: "access", kind: "grilling", title: "Paid access",
@@ -267,6 +268,37 @@ test("new uncertainty blocks spec creation until the person approves a follow-up
   expect(done.approved).toBeUndefined();
   expect(JSON.parse(done.agreement!).decisions).toHaveLength(2);
   expect(done.agreement).not.toContain("We should also discuss reminders.");
+});
+
+test("a first demo needs a human turn and a brief for the open design question", () => {
+  const job = { slot: "grill" as const, question: decision, destination: "Cancellation", notes: "", prerequisites: [],
+    conversation: [{ role: "user" as const, text: "Show me how that works." }] };
+  const demo = { kind: "prototype-logic" as const, text: "Compare access dates.", followUp: [] };
+  expect(() => validateGrill({ ...job, conversation: [] }, demo)).toThrow("human");
+  expect(() => validateGrill(job, { ...demo, text: " " })).toThrow("brief");
+  expect(() => validateGrill({ ...job, question: source }, demo)).toThrow("design decision");
+});
+
+test("a failed demo request can resume during grilling and only its reviewed verdict settles the question", async () => {
+  const demo = { kind: "prototype-ui", text: "Compare two layouts for the last paid day.", followUp: [] };
+  const f = fixture(draft([decision]), ask, { ...demo, followUp: ["Offer refunds?"] }, demo, answer);
+  f.ports.prototype = {
+    async prepare() { return { artifact: "screen", commit: "demo", report: "Compare the dates." }; },
+    locate: () => "/private", async verify() {},
+  };
+  await f.begin();
+  await f.review();
+  const request = "Show me the cancellation screen before I decide.";
+  await expect(f.say(request)).rejects.toThrow("follow-up");
+  const resumed = await f.turn({ type: "resume" });
+  expect(f.jobs.at(-1)).toMatchObject({ slot: "grill", question: decision,
+    conversation: [{ role: "assistant", text: ask.text }, { role: "user", text: request }] });
+  expect(resumed.prototype).toMatchObject({ kind: "ui", brief: demo.text });
+  await f.turn({ type: "verify", origin: "http://localhost:3000" });
+  const pending = await f.say("Keep access until renewal like the first screen.");
+  expect(pending.map).toMatchObject({ active: decision.id, questions: [decision], decisions: [] });
+  expect(pending.evidence).toBeUndefined();
+  expect((await f.review()).evidence).toMatchObject([{ questionId: decision.id, artifact: "screen", verdict: answer.text }]);
 });
 
 test("a mapped UI prototype requires verified feedback and a separate review", async () => {

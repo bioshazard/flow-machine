@@ -57,8 +57,9 @@ export async function planning(ports: Ports, state: State, command: Command, sav
   }
   function demoFor(question: Question): Prototype | undefined {
     if (map.withoutDemo && map.active === question.id) return;
-    if (question.kind !== "prototype-ui" && question.kind !== "prototype-logic") return;
+    // A requested scenario can suspend a grilling question without changing its saved kind.
     const scenario = map.active === question.id ? map.scenario : undefined;
+    if (!scenario && question.kind !== "prototype-ui" && question.kind !== "prototype-logic") return;
     const kind = scenario?.kind ?? (question.kind === "prototype-ui" ? "ui" : "logic");
     const brief = [scenario?.brief ?? question.question, prerequisiteEvidence(map, question)].filter(Boolean).join("\n");
     return { kind, brief };

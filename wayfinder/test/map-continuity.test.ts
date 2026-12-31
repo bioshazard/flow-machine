@@ -151,7 +151,7 @@ test("a replan carries the resolved request without the prior question's convers
   expect(requests.at(-1)!.tools).toContain("read_planning_ticket");
 });
 
-test("mapped prototype feedback stays with one artifact through retries and /back", async () => {
+test("a demo requested during grilling stays on the same question through retries and /back", async () => {
   using p = project();
   const { provider, requests, turn } = rehearsal(p);
   const say = (text: string) => turn({ type: "say", text });
@@ -163,14 +163,19 @@ test("mapped prototype feedback stays with one artifact through retries and /bac
   };
   const newReport = "Undo keeps billing dates.";
   provider.setResponses([
-    route, answer({ ...chart, questions: [{ ...undo, kind: "prototype-logic" }] }),
+    route, answer({ ...chart, questions: [undo] }), grill("ask", undo.question),
+    grill("prototype-logic", "Show how undo restores renewal."),
     answer(demo), ...scout(grillReport), grill("ask", "Renew now?"), grill("ask", "Or wait?"),
     answer({ title: "Broken demo" }), answer(demo), ...scout(newReport), grill("ask", "Keep this example?"),
     grill("prototype-logic", "Try undo after midnight."), answer({ ...demo, title: "Late undo" }),
   ]);
   await say(opening);
   const draft = await say("Yes.");
-  const first = await say("/review save " + draft.map!.pending!.id);
+  await say("/review save " + draft.map!.pending!.id);
+  const first = await say("Can I try undo before we answer any more questions?");
+  expect(first.map).toMatchObject({ active: undo.id, questions: [undo], decisions: [] });
+  expect(first.prototype?.brief).toBe("Show how undo restores renewal.");
+  expect((await turn({ type: "resume" })).prototype).toEqual(first.prototype);
   await say("Show the cutoff.");
   await say("Try it tomorrow.");
   once(requests.at(-1)!.history, grillReport, "Show the cutoff.", "Renew now?", "Try it tomorrow.");
@@ -199,7 +204,9 @@ test("mapped prototype feedback stays with one artifact through retries and /bac
     expect(fresh.history).not.toContain(text);
   }
   expect(requests.at(-1)!.history).toContain("Unavailable prototype source.");
-  await turn({ type: "back" });
+  const back = await turn({ type: "back" });
+  expect(back.map).toMatchObject({ active: undo.id, questions: [undo], decisions: [] });
+  expect(back.prototype).toBeUndefined();
   await say("Decide without the example.");
   const plain = requests.at(-1)!;
   expect(plain.tools).not.toContain("read_prototype");

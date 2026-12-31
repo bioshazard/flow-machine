@@ -178,8 +178,9 @@ export function validateInterview(job: Extract<Job, { slot: "interview" }>, answ
 export function validateGrill(job: Extract<Job, { slot: "grill" }>, answer: Output<"grill">) {
   if (answer.notes?.length && answer.kind !== "answer") throw new Error("Only a map answer can propose domain notes.");
   if (answer.kind === "prototype-logic" || answer.kind === "prototype-ui") {
-    if (!job.prototype || job.conversation.at(-1)?.role !== "user" || answer.followUp.length || !answer.text.trim()) {
-      throw new Error("Replacing a demo needs an active prototype, a human request, a brief and no follow-up decisions.");
+    if (!job.prototype && job.question.kind !== "grilling") throw new Error("A demo needs an open design decision.");
+    if (job.conversation.at(-1)?.role !== "user" || answer.followUp.length || !answer.text.trim()) {
+      throw new Error("A demo needs a human request, a brief and no follow-up decisions.");
     }
   }
   if (answer.kind === "pause") {
