@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { createActor, toPromise } from "xstate";
 import { MissingSession } from "../lib/agent-session.ts";
-import { workflowProfile, workflowTarget } from "../lib/index.ts";
+import { createWorkflowPi, workflowProfile, workflowTarget } from "../lib/index.ts";
 import { digest, executionLifetime, type ModelSize, type ModelSizes } from "../lib/runshape/core/index.ts";
 import { abortable, type Trace, type ToolDisplay } from "../lib/runshape/sdk/index.ts";
 import { inspectSession } from "../lib/runshape/xstate/index.ts";
@@ -15,6 +15,8 @@ import { artifactCatalog, projectArtifacts } from "./adapters/artifacts.ts";
 import { projectCommand } from "./adapters/project.ts";
 import { documents } from "./adapters/documents.ts";
 import { localObjects } from "./adapters/objects.ts";
+import { loadPersonalSkills } from "./adapters/personal.ts";
+import { preview as manualPreview } from "./adapters/manual-preview.ts";
 import { checkpoint, lookupExecutable, readIdleSource } from "./adapters/sqlite.ts";
 import { forkPlan } from "./application/fork-plan.ts";
 import { forkInterview, forkMap } from "./application/fork-map.ts";
@@ -60,6 +62,19 @@ export function projectState(cwd: string, base?: string) {
     "flow-machine", "wayfinder", digest(repo).slice(7));
   outside(repo, dir);
   return { repo, dir };
+}
+
+export function personalSkills() {
+  const config = process.env.XDG_CONFIG_HOME || resolve(homedir(), ".config");
+  return loadPersonalSkills({
+    config: resolve(config, "flow-machine/wayfinder/skills.json"),
+    skills: resolve(homedir(), ".agents/skills"),
+    storage: cwd => resolve(projectState(cwd).dir, "personal"),
+    target: model => model === workflowModel ? wayfinderModels(process.env.FLOW_MODEL_PROFILE?.trim(), {
+      medium: process.env.FLOW_MODEL_MEDIUM?.trim() || undefined,
+    }).medium : workflowTarget(model),
+    connect: createWorkflowPi, preview: manualPreview,
+  });
 }
 
 export function pinnedExecutable(cwd: string, id: string, dir?: string) {

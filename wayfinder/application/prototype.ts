@@ -53,7 +53,7 @@ export async function verifyDemo(ports: Ports, s: State, origin: string, save: S
   return runStep(ports, "verify", async () => {
     await ports.prototype.verify(demo.artifact, origin);
     await ready(ports, s);
-    const prototype = { ...demo, verified: true as const };
+    const prototype = { ...demo, verified: true as const, verifiedOrigin: origin };
     return save({ ...s, prototype, message: message(prototype) });
   });
 }

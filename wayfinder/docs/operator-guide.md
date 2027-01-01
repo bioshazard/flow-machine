@@ -70,6 +70,51 @@ dependency lock, with the original harness composition. Both channels
 share immutable snapshots under `$XDG_DATA_HOME/flow-machine/wayfinder`
 (default `~/.local/share/flow-machine/wayfinder`). Keep them for reconnects.
 
+### Personal skills
+
+To add a skill to T3’s `$` picker for new Wayfinder sessions, list it in
+`~/.config/flow-machine/wayfinder/skills.json` (or use `$XDG_CONFIG_HOME`
+in place of `~/.config`). The default list is empty. Each name must match
+an installed `~/.agents/skills/<name>/SKILL.md` with a name and description.
+
+```json
+{
+  "show-me": "visual",
+  "frp-preview": "preview"
+}
+```
+
+Start the message with the skill name. A mention mid-sentence is ordinary
+conversation. The skill runs separately and leaves the pending question or
+draft in place. Use `/status` to see where you left off.
+
+- `text` gives a skill a short snapshot of the conversation and current
+  work in a fresh Pi call. It has no tools. The call uses the selected
+  model or the medium model for **Workflow models**.
+- `visual` adds one private static HTML file per reply. Try
+  `$show-me compare the two options`. The answer can be inline or link
+  to a local file on the provider host.
+- `preview` is specific to `frp-preview`. It runs the installed skill’s
+  trusted `scripts/preview.py` with Python 3.11+ through host command
+  permissions. After `/verify`, use `$frp-preview this` to propose the
+  current prototype’s port. Check that the app still owns that port and
+  is safe to share. The client must support confirmation to create or
+  remove a route. Only login-protected sharing is offered.
+
+```text
+$frp-preview list
+$frp-preview expose checkout 3000
+$frp-preview status checkout
+$frp-preview remove checkout 3000
+```
+
+The server must already be running. A route persists until removed.
+Removing a route leaves the server running.
+
+Each invocation saves the selected skill file and its identity under
+the project’s private `personal/` state directory. Personal skills stay
+outside the versioned workflow and its conversation history.
+
 ### Choose a budget
 
 In a fresh T3 thread, select **Workflow models** and choose **Standard**

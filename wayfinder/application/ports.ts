@@ -105,7 +105,7 @@ export type Candidate = { id: string; parent: string; candidate: string } & Orig
 export type Prototype = {
   kind: "logic" | "ui"; brief: string;
   discussion?: Message[];
-  artifact?: string; commit?: string; report?: string; instructions?: string; verified?: true;
+  artifact?: string; commit?: string; report?: string; instructions?: string; verified?: true; verifiedOrigin?: string;
 };
 type Discussion = [question: Message, answer: Message];
 export type State = {

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { Activity, Prompt } from "../../lib/agent-session.ts";
+import type { Activity, AuthorizeCommand, Prompt } from "../../lib/agent-session.ts";
 import type { ToolDisplay, Trace } from "../../lib/runshape/sdk/index.ts";
 import type { Command, Effort, ObserveWorker, State, Ticket, TicketRecord } from "../application/ports.ts";
 import { proposal } from "../domain/delivery.ts";
@@ -10,7 +10,8 @@ const models = ["one", "two"].map(id => ({ id, name: id, images: true }));
 const signal = new AbortController().signal;
 
 async function session(resume = false, saved?: State, respond?: Effort["turn"], prepare?: string[], quickCheck?: string[],
-  client?: { clientName: string; background: boolean }, nestedWorkers = false) {
+  client?: { clientName: string; background: boolean; personal?: Parameters<typeof backend>[3]; authorizeCommand?: AuthorizeCommand },
+  nestedWorkers = false) {
   const events: Activity[] = [];
   const commands: Command[] = [];
   const opened: string[] = [];
@@ -61,7 +62,7 @@ async function session(resume = false, saved?: State, respond?: Effort["turn"], 
         return state;
       },
     };
-  }, nestedWorkers ? { model: "one", budget: "standard", nestedWorkers } : undefined)
+  }, nestedWorkers ? { model: "one", budget: "standard", nestedWorkers } : undefined, client?.personal)
     .open({ cwd: "/project", id: "fixture", resume, signal, ...client, emit: event => events.push(event) });
   async function send(input: string, choose?: Prompt["choose"]) {
     let text = "";
@@ -461,6 +462,100 @@ function pendingDraft(): State {
       decision: { id: question.id, title: question.title, text: "Owners only.", citations: [], kind: "answer" } } },
   } };
 }
+
+test("personal skills run beside a pending draft without answering it or adding to its history", async () => {
+  const state = pendingDraft();
+  const authorizeCommand = async () => true;
+  const choose = async () => "cancel";
+  const f = await session(true, state, undefined, undefined, undefined, {
+    clientName: "t3-code", background: true, authorizeCommand,
+    personal: [
+      { name: "show-me", description: "Visualize", async run(input) {
+        expect(input.snapshot).toMatchObject({ active: "Who can cancel?", draft: "Owners only." });
+        expect(input.snapshot).not.toHaveProperty("map");
+        expect(input.cwd).toBe("/project");
+        expect(input.model).toBe("two");
+        return "Result for " + input.args;
+      } },
+      { name: "frp-preview", description: "Preview", async run(input) {
+        expect(input.authorize).toBe(authorizeCommand);
+        expect(input.choose).toBe(choose);
+        return input.args;
+      } },
+    ],
+  });
+  try {
+    const history = structuredClone(f.app.history);
+    expect(f.app.commands.filter(c => c.name.startsWith("$"))).toEqual([
+      { name: "$show-me", description: "Visualize" }, { name: "$frp-preview", description: "Preview" },
+    ]);
+    const runtime = "\n<runtime_info>In case you're asked: you are running in T3 Code through ACP.</runtime_info>";
+    const wrapped = "<user_request>\n$show-me secret\nnotes\n</user_request>\n\n" +
+      "<t3_code_instructions>\nInstructions\n\n[T3 Code 1234567890abcdef]\n</t3_code_instructions>";
+    expect(await f.send(wrapped + runtime)).toBe("Result for secret\nnotes");
+    expect(await f.send("$frp-preview list" + runtime, choose)).toBe("list");
+    expect(f.events).toEqual([
+      { type: "tool", id: expect.any(String), status: "running", title: "Run $show-me", kind: "other" },
+      { type: "tool", id: expect.any(String), status: "completed" },
+      { type: "tool", id: expect.any(String), status: "running", title: "Run $frp-preview", kind: "other" },
+      { type: "tool", id: expect.any(String), status: "completed" },
+    ]);
+    expect(f.app.history).toEqual(history);
+    expect(f.commands).toEqual([]);
+    await f.send("save");
+    expect(f.commands).toEqual([{ type: "say", text: "/review save draft" }]);
+  } finally { await f.app.close(); }
+});
+
+test("a recognized manual first turn pins the session for reconnect without advancing the workflow", async () => {
+  const f = await session(false, undefined, undefined, undefined, undefined, {
+    clientName: "t3-code", background: false,
+    personal: [{ name: "show-me", description: "Visualize", async run({ snapshot, model }) {
+      return snapshot.phase + " " + model;
+    } }],
+  });
+  try {
+    await f.app.setModel("two");
+    expect(await f.send("$missing")).toContain("unavailable");
+    expect(f.opened).toEqual([]);
+    expect(await f.send("$show-me")).toBe("new two");
+    expect(f.opened).toEqual(["two"]);
+    expect(f.commands).toEqual([]);
+    await f.send("What is $show-me?");
+    expect(f.opened).toEqual(["two"]);
+    expect(f.commands).toEqual([{ type: "say", text: "What is $show-me?" }]);
+  } finally { await f.app.close(); }
+});
+
+test("unavailable skills fail closed, while quoted mentions and prices remain ordinary turns", async () => {
+  const f = await session(true, mapping(), async () => mapping());
+  try {
+    expect(f.app.commands.some(c => c.name.startsWith("$"))).toBe(false);
+    for (const input of ["$show-me save", "$frp-preview: list"]) expect(await f.send(input)).toContain("unavailable");
+    const ordinary = ["What does $show-me do?", "> $show-me", "`$show-me`", "$10 per month"];
+    for (const input of ordinary) await f.send(input);
+    expect(f.commands).toEqual(ordinary.map(text => ({ type: "say", text })));
+  } finally { await f.app.close(); }
+});
+
+test("cancelling a manual invocation discards late output and preserves the stale draft guard", async () => {
+  const state = pendingDraft();
+  const f = await session(true, state, undefined, undefined, undefined, {
+    clientName: "t3-code", background: true,
+    personal: [{ name: "show-me", description: "Visualize", async run({ signal }) {
+      await f.app.abort({ background: false });
+      expect(signal.aborted).toBe(true);
+      return "Late result";
+    } }],
+  });
+  try {
+    await expect(f.send("$show-me")).rejects.toThrow();
+    expect(f.events.at(-1)).toMatchObject({ type: "tool", status: "cancelled" });
+    state.map!.pending!.id = "other-draft";
+    expect(await f.send("save")).toContain("draft changed");
+    expect(f.commands).toEqual([]);
+  } finally { await f.app.close(); }
+});
 
 test("a map reply never authorizes a build, even if saving leads straight to a build proposal", async () => {
   const f = await session(true, pendingDraft(), async () => ({

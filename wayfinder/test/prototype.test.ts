@@ -197,7 +197,7 @@ test("interruption and artifact replacement cannot preserve an old approval or v
   await f.turn(resume);
   expect((await f.say("Looks good.")).discussion?.[1].text).toContain("/verify");
   await f.turn(verify);
-  expect((await f.turn(resume)).prototype?.verified).toBe(true);
+  expect((await f.turn(resume)).prototype).toMatchObject({ verified: true, verifiedOrigin: verify.origin });
   f.env.file = "";
   await expect(f.say("Looks good.")).rejects.toThrow("/resume");
   expect((await f.turn(resume)).prototype?.verified).toBeUndefined();

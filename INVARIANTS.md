@@ -153,6 +153,13 @@ reviews after a build cannot tell us whether an implementer can
 [request both reviews and receive the findings](wayfinder/test/acp-v2.test.ts).
 Record any intentional limits with the skill binding.
 
+**Personal skills belong to the operator.** A leading `$name` in the
+[main conversation](wayfinder/adapters/acp.test.ts) can start one
+[isolated request](wayfinder/adapters/personal.test.ts). Keep the selection,
+tools and response out of workflow prompts, workers and approval decisions.
+A [preview change](wayfinder/adapters/manual-preview.test.ts) needs its own
+confirmation even when the client automatically permits commands.
+
 A [decision lookup](wayfinder/test/evidence.test.ts) reads the settled
 question and answer from the snapshot supplied to the job. The host
 includes exclusions and assumptions directly. A summary can omit a

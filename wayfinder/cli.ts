@@ -7,7 +7,7 @@ import { workflowModels } from "../lib/index.ts";
 import { modelSizeNames } from "../lib/runshape/core/index.ts";
 import { serve } from "../lib/acp/index.ts";
 import { backend } from "./adapters/acp.ts";
-import { open, wayfinderModels, workflowModel } from "./compose.ts";
+import { open, personalSkills, wayfinderModels, workflowModel } from "./compose.ts";
 import { profile } from "./recipes.ts";
 import { budgetProfile, type BudgetProfile } from "./release.ts";
 
@@ -74,7 +74,7 @@ export function provider(args: string[], defaultBudget: BudgetProfile = "standar
       target.reasoning = level;
     }
     return open({ ...options, check, sources, context, hostTools: session?.tools, tuning, modelSizes });
-  }, { model: workflowModel, budget: configuredBudget, nestedWorkers: process.env.WAYFINDER_NESTED_WORKERS === "1" });
+  }, { model: workflowModel, budget: configuredBudget, nestedWorkers: process.env.WAYFINDER_NESTED_WORKERS === "1" }, personalSkills());
 }
 
 if (import.meta.main) {

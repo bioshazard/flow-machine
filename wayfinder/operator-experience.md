@@ -33,6 +33,17 @@ what would happen if they stopped here. A question should leave the current
 draft, saved answer and permission to proceed unchanged. This applies while
 reviewing a map, during a build pause and after the review report arrives.
 
+### Use a personal skill without answering the question
+
+The interviewer asks when access should expire. The operator types
+`$show-me compare both timelines` in the same thread. They see the
+comparison and can still answer the question. A pending draft keeps the
+same approval rules. If they ask to share a prototype, they see the
+proposed name and port before anything is exposed.
+
+Only the operator can start a [personal skill](docs/operator-guide.md#personal-skills).
+The machine's workers never receive its instructions, tools or replies.
+
 ## What happens in the conversation
 
 These are situations a person can encounter. A small, well-defined change

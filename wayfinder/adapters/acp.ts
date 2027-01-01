@@ -12,6 +12,7 @@ import { canSummarize, hasProposal, proposalHint, proposalView, reviewSummary } 
 import { draftSummary } from "./acp/draft.ts";
 import { buildActivity } from "./acp/build.ts";
 import { researchActivity } from "./acp/research.ts";
+import { personalContext, type PersonalSkill } from "../application/personal.ts";
 import type { Command, Effort, ObserveStep, ObserveWorker, Outcome, Review, State, Step, TicketRecord, Worker } from "../application/ports.ts";
 
 const budgetOptions = [
@@ -549,7 +550,22 @@ function parse(input: string, { phase, revision, testingId, prototype, setup }: 
   if (input && !input.startsWith("/")) return { type: "say", text: input };
 }
 
-export function backend(models: Model[], connect: Connect, workflow?: { model: string; budget: Budget; nestedWorkers?: boolean }): Backend {
+// T3 adds instructions to the first request and can append runtime information to any turn.
+// Only the operator's leading token can invoke a skill. Leave ordinary turns untouched.
+function personalRequest(input: string, clientName?: string) {
+  let text = input.trim();
+  if (clientName === "t3-code") {
+    text = text.replace(/\n<runtime_info>In case you're asked: you are running in T3 Code.*<\/runtime_info>$/s, "").trimEnd();
+    const wrapped = /^<user_request>\n(.*?)\n<\/user_request>\n+<t3_code_instructions>.*<\/t3_code_instructions>$/s.exec(text);
+    if (wrapped) text = wrapped[1].trim();
+  }
+  const match = /^\$([a-zA-Z]\S*)(?:\s+(.*))?$/s.exec(text);
+  if (match) return { name: match[1], args: match[2] ?? "" };
+}
+
+export function backend(models: Model[], connect: Connect, workflow?: { model: string; budget: Budget; nestedWorkers?: boolean },
+  personal: readonly PersonalSkill[] = []): Backend {
+  const skills = personal.map(({ name, description }) => ({ name: "$" + name, description }));
   return {
     name: "wayfinder",
     async open({ cwd, id, resume, emit, signal, background, clientName, authorizeCommand, authorizeTool, stdioServer }) {
@@ -610,7 +626,7 @@ export function backend(models: Model[], connect: Connect, workflow?: { model: s
         history.push({ role: "assistant", text: await present(saved, effort, "status") });
       }
       return {
-        models: models.map(m => ({ ...m, images: false })), commands: background ? [...commands, ...buildCommands] : commands, history,
+        models: models.map(m => ({ ...m, images: false })), commands: [...commands, ...(background ? buildCommands : []), ...skills], history,
         get model() { return effort?.model ?? model; },
         get effort() { return selection(); },
         async setEffort(value) {
@@ -628,6 +644,33 @@ export function backend(models: Model[], connect: Connect, workflow?: { model: s
         async prompt({ input, images, signal, write, choose }) {
           signal.throwIfAborted();
           if (images.length) throw new Error("Wayfinder accepts text only.");
+          const request = personalRequest(input, clientName);
+          if (request) {
+            const skill = personal.find(s => s.name === request.name);
+            if (!skill) return write("That personal skill is unavailable in this session. No action taken.");
+            // Keep a manual-only session resumable without dispatching a workflow command.
+            effort ??= start();
+            active = new AbortController();
+            const turn = AbortSignal.any([signal, active.signal]);
+            const tool = crypto.randomUUID();
+            let done = false;
+            try {
+              emit({ type: "tool", id: tool, status: "running", title: "Run $" + skill.name, kind: "other" });
+              const state = effort.state();
+              const result = await skill.run({
+                args: request.args, cwd, model: effort.model, snapshot: personalContext(state),
+                verifiedOrigin: state.prototype?.verified ? state.prototype.verifiedOrigin : undefined,
+                signal: turn, authorize: authorizeCommand, choose,
+              });
+              turn.throwIfAborted();
+              write(result);
+              done = true;
+              return;
+            } finally {
+              active = undefined;
+              emit({ type: "tool", id: tool, status: done ? "completed" : turn.aborted ? "cancelled" : "failed" });
+            }
+          }
           effort ??= start();
           const current = effort.state();
           const upgrade = /^\/upgrade(?:\s+(\S+))?$/.exec(input.trim());
