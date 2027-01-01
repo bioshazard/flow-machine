@@ -147,6 +147,8 @@ function observe(emit: (activity: Activity) => void, build: ReturnType<typeof bu
       read_source: { title: "Read research source", kind: "read" },
       search_host_tools: { title: "Find a host tool", kind: "other" },
       call_host_tool: { title: "Call a host tool", kind: "other" },
+      bash: { title: "Run Bash", kind: "execute" },
+      stop_bash: { title: "Stop a background command", kind: "execute" },
       ...contextLabels("approved sources"),
     },
   });
@@ -446,7 +448,9 @@ function display(state: State, effort: Effort, view: "status" | "form" | "messag
       : "Use `/resume` to prepare the demo.";
     const leave = phase === "mapping" ? "Use `/back` to discuss the question without the demo. Use `/skip <reason>` to propose excluding it."
       : "Use `/back` to leave the demo.";
-    return [message, location, !state.map?.pending && leave].filter(Boolean).join("\n\n");
+    const launch = path && kind === "ui" && !state.prototype.verified && effort.shell &&
+      "You can ask me to start the demo and check its link.";
+    return [message, location, launch, !state.map?.pending && leave].filter(Boolean).join("\n\n");
   }
   if (phase === "mapping") {
     const map = state.map;
@@ -714,6 +718,7 @@ export function backend(models: Model[], connect: Connect, workflow?: { model: s
               (effort.quickCheck ? "Final check · `" : "Project check · `") + JSON.stringify(effort.check) + "`",
               ...workerChecks(effort),
               "Scouts can inspect project files before the first Git commit. They cannot edit files or run a shell.",
+              ...(effort.shell ? ["The main conversation can run Bash under the client’s permission policy. Background commands stop when this provider session closes."] : []),
               ...(effort.hostTools ? ["The conversation can discover and call the host’s tools, including writes. The host controls each call. Scouts have read-only access."] : []),
               sources.length ? "Additional read access" : "No external sources configured.",
               ...sources.map(source => "- **" + source.id + "** · " + source.description),

@@ -131,7 +131,7 @@ export function release(version: string, tools: (slot: Slot) => ToolDefinition[]
     const lazy = available(slot, recipe.skills === "lazy");
     const preload = skills[slot].filter(id => !lazy?.includes(id));
     const grants = key === "liveDiscuss" ? []
-      : slot === "discuss" ? tools(slot).filter(tool => ["search_host_tools", "call_host_tool"].includes(tool.name))
+      : slot === "discuss" ? tools(slot).filter(tool => ["search_host_tools", "call_host_tool", "bash", "stop_bash"].includes(tool.name))
       : review ? tools(slot).filter(tool => tool.name === "read_review_file" ||
         (slot === "specReview" && tool.name === "read_decision"))
       : lazy ? [...tools(slot), loadSkillTool] : tools(slot);
@@ -139,7 +139,7 @@ export function release(version: string, tools: (slot: Slot) => ToolDefinition[]
       ...graph.slots[key], output, gate, model: modelSize(tuning.sizes?.[slot] ?? sizes[slot]),
       ...(reasoning && { reasoning }),
       ...(cache && { promptCache: "process" }),
-      instructions: instructions(slot, version, recipe, grants.some(tool => tool.name === "call_host_tool")),
+      instructions: instructions(slot, version, recipe, grants),
       skills: !skills[slot].length ? [] : library ?? preload.map(id => {
         const body = skill(id, recipe.references, slot);
         if (id === "ask-matt") return entrySkill(body);

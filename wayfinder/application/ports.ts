@@ -251,10 +251,18 @@ type WorkerLimits = Readonly<{
   tokens: number; tokenAccounting?: "exclude-cache-reads"; toolCalls: number; wallMs: number;
 }>;
 
+// One operator session owns its processes. The host authorizes each launch.
+export interface OperatorShell {
+  run(input: { command: string; background?: boolean }, cwd: string, signal: AbortSignal): Promise<string>;
+  stop(id: string, signal: AbortSignal): Promise<string>;
+  close(): Promise<void>;
+}
+
 export interface Effort {
   readonly discussBuild?: DiscussBuild;
   readonly aliases: { name(id: string): string; resolve(name: string): string | undefined };
   readonly hostTools?: boolean;
+  readonly shell?: boolean;
   readonly access?: readonly { id: string; description: string }[];
   readonly artifacts?: readonly ArtifactInfo[];
   readonly budget?: Readonly<{

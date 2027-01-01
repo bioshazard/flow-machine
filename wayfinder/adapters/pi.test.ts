@@ -10,7 +10,7 @@ import type { HostTools } from "../../lib/host-tools.ts";
 import { sessionGitlab } from "../../lib/context/gitlab.ts";
 import { createPi } from "../../lib/index.ts";
 import { digest, loadSkillTool } from "../../lib/runshape/core/index.ts";
-import type { ExecutionPolicy, Invoke, Job, Meter } from "../application/ports.ts";
+import type { ExecutionPolicy, Invoke, Job, Meter, OperatorShell } from "../application/ports.ts";
 import { discussionSchema, interviewSchema, schemas } from "../domain/contracts.ts";
 import { benchmarkProject, project, spec, tickets } from "../test/subscriptions.ts";
 import { t3Sources } from "../../lib/context/t3.ts";
@@ -25,7 +25,7 @@ const question = { kind: "question", testing: [], text: "Through the paid period
 const use = (...tools: ReturnType<typeof call>[]) => reply(tools, { stopReason: "toolUse" });
 
 function fixture(repo: string, dir?: string, hasCommit?: () => Promise<boolean>, sources: string[] = [], context: Source[] = [],
-  hostTools?: HostTools) {
+  hostTools?: HostTools, bash?: OperatorShell, locate?: () => string | undefined) {
   const provider = createFauxCore({ models: [{ id: "faux-1", reasoning: true }] });
   const events: string[] = [];
   const traces: unknown[] = [];
@@ -61,7 +61,7 @@ function fixture(repo: string, dir?: string, hasCommit?: () => Promise<boolean>,
       });
       return provider.streamSimple(m, context, options);
     });
-  }, [process.execPath, "check.js"], sources, dir ? prototypeReader(repo, dir) : undefined, hasCommit, context, hostTools);
+  }, [process.execPath, "check.js"], sources, dir ? prototypeReader(repo, dir) : undefined, hasCommit, context, hostTools, [], bash, locate);
   const run = (job: Job, cwd?: string, policy?: ExecutionPolicy, signal = new AbortController().signal) =>
     execute(job, "Instructions", "selected", cwd, signal, hooks, policy);
   return { provider, requests, events, traces, calls, activity, run, hooks, close: execute.close };
@@ -169,6 +169,67 @@ test("only operator conversations get host discovery and calls, with no catalogu
   });
   await expect(run(live)).rejects.toThrow("result schema");
   expect(actions).toHaveLength(3);
+});
+
+test("Bash is a foreground grant and uses the active UI checkout without logging private arguments or output", async () => {
+  using p = project();
+  const actions: unknown[] = [];
+  const shell: OperatorShell = {
+    async run(input, cwd) { actions.push({ input, cwd }); return "private-output"; },
+    async stop(id) { actions.push(id); return "Stopped."; },
+    async close() {},
+  };
+  for (const slot of Object.keys(schemas) as Job["slot"][]) {
+    const without = toolDefinitions(slot);
+    const withShell = toolDefinitions(slot, [], undefined, [], undefined, [], shell);
+    expect(withShell.slice(without.length).map(t => t.name)).toEqual(
+      ["interview", "grill", "discuss"].includes(slot) ? ["bash", "stop_bash"] : []);
+  }
+  let checkout: string | undefined = "/private-checkout";
+  const locate = () => checkout;
+  const { provider, run, requests, activity } = fixture(p.repo, undefined, undefined, [], [], undefined, shell, locate);
+  const job: Job = { slot: "discuss", situation: "prototype", context: "Start the preview.", conversation: interview.conversation };
+  const explain = reply(JSON.stringify({ kind: "explain", text: "Preview status." }));
+  const input = { command: "private-command", background: true };
+  provider.setResponses([
+    use(call("bash", input), call("stop_bash", { id: "private-job" })), explain,
+    use(call("bash", input)), explain,
+    use(call("bash", input)), reply(JSON.stringify(question)), explain,
+  ]);
+  await run(job);
+  expect(requests[1].results).toEqual(["private-output", "Stopped."]);
+  checkout = undefined;
+  await run(job);
+  expect(requests[3].results[0]).toContain("Prototype checkout unavailable");
+  await run(interview);
+  await run({ ...job, situation: "live" });
+  expect(requests.at(-1)!.tools).toEqual([]);
+  expect(actions).toEqual([{ input, cwd: "/private-checkout" }, "private-job", { input, cwd: p.repo }]);
+  expect(JSON.stringify(activity)).not.toContain("private-");
+});
+
+test("a shell denial or cancellation stays a failed tool call", async () => {
+  using p = project();
+  const controller = new AbortController();
+  const shell: OperatorShell = {
+    async run({ command }) {
+      if (command === "denied") throw new Error("Permission denied.");
+      controller.abort(new Error("Stopped"));
+      return "too late";
+    },
+    async stop() { throw new Error(); },
+    async close() {},
+  };
+  const { provider, run, requests, events } = fixture(p.repo, undefined, undefined, [], [], undefined, shell);
+  provider.setResponses([
+    use(call("bash", { command: "denied" })), reply(JSON.stringify(question)),
+    use(call("bash", { command: "cancel" })),
+  ]);
+  await run(interview);
+  expect(requests[1].results[0]).toContain("Permission denied");
+  expect(events).toContain("bash failed");
+  await expect(run(interview, undefined, undefined, controller.signal)).rejects.toThrow("Stopped");
+  expect(events).toContain("bash cancelled");
 });
 
 test("malformed arguments never reach the host and failures disclose no private diagnostics", async () => {

@@ -102,13 +102,19 @@ test("one provider upgrades new sessions and reconnects both ACP versions to the
     }
     try {
       const report = await access(fresh);
+      expect(report).not.toContain("can run Bash");
       expect(report).toContain("Standard budget per fresh implementation worker · 1,500,000 tokens excluding cache reads");
       expect(report).toContain("Up to 2 ticket workers at once.");
     } finally { await fresh.close(); }
     expect(pinnedExecutable(cwd, "stable")).toEqual(pin);
-    const reopened = await stable.open({ cwd, id: second, resume: true, signal, emit() {} });
+    // ACP supplies an authorizer even when the client denies every request.
+    // A direct caller without that capability cannot reopen a shell-enabled pin.
+    const resume = { cwd, id: second, resume: true, signal, emit() {} };
+    await expect(stable.open(resume)).rejects.toThrow("ungranted tool");
+    const reopened = await stable.open({ ...resume, authorizeCommand: async () => false });
     try {
       const report = await access(reopened);
+      expect(report).toContain("can run Bash");
       expect(report).toContain("Generous budget per fresh implementation worker · 10,000,000 tokens excluding cache reads");
       expect(report).toContain("Up to 4 ticket workers at once.");
     } finally { await reopened.close(); }

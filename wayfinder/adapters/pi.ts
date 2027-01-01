@@ -9,6 +9,7 @@ import { folder } from "../../lib/context/folder.ts";
 import { snapshotSources, type Source } from "../../lib/context/index.ts";
 import type { HostTools } from "../../lib/host-tools.ts";
 import { artifactDefinitions, copyArtifact, snapshotArtifacts } from "./pi/artifacts.ts";
+import { bashDefinitions, bashTools, type LocatePrototype } from "./pi/bash.ts";
 import { listReport, lookupTool, projectTool, readReport, workerError } from "./pi/activity.ts";
 import { contextReader, contextTools, issueReaders, readers } from "./pi/context.ts";
 import { hostDefinitions, operatorTools } from "./pi/host-tools.ts";
@@ -16,7 +17,7 @@ import { createWorkflowPi, type History, type Pi } from "../../lib/index.ts";
 import { digest, loadSkillTool, type ToolDefinition } from "../../lib/runshape/core/index.ts";
 import { repositoryToolDefinitions, repositoryTools } from "../../lib/subagents/adapters/files.ts";
 import { gitEnvironment } from "../../lib/subagents/adapters/git.ts";
-import type { ArtifactGrant, ExecutionPolicy, Executor, Meter } from "../application/ports.ts";
+import type { ArtifactGrant, ExecutionPolicy, Executor, Meter, OperatorShell } from "../application/ports.ts";
 import { candidateSchema, discussionSchema, interviewSchema, isReview, schemas, validateScout, type Job, type Slot } from "../domain/contracts.ts";
 import { grillSchema, planSchema } from "../domain/planning.ts";
 import type { ActivePrototype } from "../domain/prototypes.ts";
@@ -59,7 +60,8 @@ const prerequisiteTool = {
 };
 
 export function toolDefinitions(slot: Slot, context: readonly Source[] = [], hostTools?: HostTools,
-  check: readonly string[] = [], quickCheck?: readonly string[], artifacts: readonly ArtifactGrant[] = []): ToolDefinition[] {
+  check: readonly string[] = [], quickCheck?: readonly string[], artifacts: readonly ArtifactGrant[] = [],
+  bash?: OperatorShell): ToolDefinition[] {
   const tools = localDefinitions(slot, hasSeparateQuickCheck(check, quickCheck));
   if (slot === "implement") tools.push(...artifactDefinitions(artifacts));
   if (slot === "implement" && supportsTestFile(check)) tools.push({
@@ -75,7 +77,7 @@ export function toolDefinitions(slot: Slot, context: readonly Source[] = [], hos
       if (issues.length) tools.push(...contextTools(issues, true).tools);
     }
   }
-  return [...tools, ...hostDefinitions(slot, hostTools)];
+  return [...tools, ...hostDefinitions(slot, hostTools), ...bashDefinitions(slot, bash)];
 }
 
 function localDefinitions(slot: Slot, separateQuickCheck: boolean): ToolDefinition[] {
@@ -374,7 +376,7 @@ export function piExecutor(repo: string, connect: (model: string) => Promise<Pi>
   checks: readonly string[] | { check: readonly string[]; quickCheck?: readonly string[] } = [],
   pages: readonly string[] = [], reader?: PrototypeReader,
   hasCommit: () => Promise<boolean> = async () => true, grants: readonly Source[] = [], hostTools?: HostTools,
-  artifacts: readonly ArtifactGrant[] = []) {
+  artifacts: readonly ArtifactGrant[] = [], bash?: OperatorShell, locatePrototype?: LocatePrototype) {
   const sources = approvedSources(pages);
   const external = snapshotSources(grants);
   const pinned = snapshotArtifacts(artifacts);
@@ -403,8 +405,9 @@ export function piExecutor(repo: string, connect: (model: string) => Promise<Pi>
       const issues = issueReaders(context);
       if (issues.length) tools.push(...contextReader(issues, signal, hooks, true).tools);
     }
-    if (hostTools && !(job.slot === "discuss" && job.situation === "live")) {
-      tools.push(...operatorTools(job.slot, hostTools, signal, hooks));
+    if (!(job.slot === "discuss" && job.situation === "live")) {
+      if (hostTools) tools.push(...operatorTools(job.slot, hostTools, signal, hooks));
+      if (bash) tools.push(...bashTools(job, bash, repo, locatePrototype, signal, hooks));
     }
     signal.throwIfAborted();
     const pi = await connect(model);

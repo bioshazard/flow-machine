@@ -57,7 +57,7 @@ export function provider(args: string[], defaultBudget: BudgetProfile = "standar
       ...(values["gitlab-session"] ? [sessionGitlab(authorize)] : []),
       ...(values.gitlab ?? []).map(project => gitlab(project, authorize)),
     ];
-    if (options.resume) return open({ ...options, check, sources, context, hostTools: session?.tools, tuning });
+    if (options.resume) return open({ ...options, check, sources, context, authorizeCommand, hostTools: session?.tools, tuning });
     const modelSizes = wayfinderModels(process.env.FLOW_MODEL_PROFILE?.trim(), {
       large: configured("FLOW_MODEL_LARGE"),
       medium: configured("FLOW_MODEL_MEDIUM"),
@@ -73,7 +73,7 @@ export function provider(args: string[], defaultBudget: BudgetProfile = "standar
       if (!level) throw new Error(`Choose FLOW_REASONING_${key} for ${target.model} from ${supported.join(", ")}.`);
       target.reasoning = level;
     }
-    return open({ ...options, check, sources, context, hostTools: session?.tools, tuning, modelSizes });
+    return open({ ...options, check, sources, context, authorizeCommand, hostTools: session?.tools, tuning, modelSizes });
   }, { model: workflowModel, budget: configuredBudget, nestedWorkers: process.env.WAYFINDER_NESTED_WORKERS === "1" }, personalSkills());
 }
 

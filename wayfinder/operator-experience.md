@@ -187,6 +187,12 @@ planned. Keep the question open while they try it.
 A question about timing gets a runnable example. A question about layout
 gets alternatives in the app.
 The person sees what the experiment can settle and what they have to run.
+They can also ask the main conversation to start the demo and give them
+a link. Check the actual launch command and reachability before claiming
+it works. Keep the server local unless the person asks to share it.
+They can ask to stop it later. Starting a server leaves the question
+open and the UI verification step intact.
+
 They can decline, try it, combine ideas or return to the question.
 “What does this button do?” keeps the example open. Asking to try a
 different scenario replaces the example without settling the decision.

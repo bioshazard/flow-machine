@@ -508,6 +508,22 @@ test("live host tools change only the operator grants and cannot appear or disap
   expect(() => install(connected, connected, unused)).not.toThrow();
 });
 
+test("Bash is a distinct conversation grant and cannot be added or removed on reconnect", () => {
+  const unused = async () => { throw new Error("Unexpected call"); };
+  const shell = { run: unused, stop: unused, close: unused };
+  const plain = release("local", toolDefinitions);
+  const enabled = release("local", slot => toolDefinitions(slot, [], undefined, [], undefined, [], shell));
+  expect(changed(plain, enabled).sort()).toEqual(["discuss", "grill", "interview"]);
+  for (const slot of ["discuss", "grill", "interview"]) {
+    const harness = enabled.bindings[slot];
+    expect(harness.tools.slice(-2).map(tool => tool.name)).toEqual(["bash", "stop_bash"]);
+    expect(harness.instructions).toContain("Use bash");
+  }
+  expect(enabled.bindings.liveDiscuss.tools).toEqual([]);
+  expect(() => install(plain, enabled, unused)).toThrow();
+  expect(() => install(enabled, plain, unused)).toThrow();
+});
+
 test("discussion gets only the supplied conversation and context, and cannot act outside the current situation", async () => {
   for (const profile of Object.keys(profiles) as Profile[]) {
     const { discuss } = release("local", toolDefinitions, { profile }).bindings;

@@ -4,7 +4,7 @@ import { readers } from "./adapters/pi/context.ts";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { createActor, toPromise } from "xstate";
-import { MissingSession } from "../lib/agent-session.ts";
+import { MissingSession, type AuthorizeCommand } from "../lib/agent-session.ts";
 import { createWorkflowPi, workflowProfile, workflowTarget } from "../lib/index.ts";
 import { digest, executionLifetime, type ModelSize, type ModelSizes } from "../lib/runshape/core/index.ts";
 import { abortable, type Trace, type ToolDisplay } from "../lib/runshape/sdk/index.ts";
@@ -14,6 +14,7 @@ import { approvedSources, piExecutor, snapshotArtifacts, toolDefinitions } from 
 import { artifactCatalog, projectArtifacts } from "./adapters/artifacts.ts";
 import { projectCommand } from "./adapters/project.ts";
 import { documents } from "./adapters/documents.ts";
+import { bashSession } from "./adapters/bash.ts";
 import { localObjects } from "./adapters/objects.ts";
 import { loadPersonalSkills } from "./adapters/personal.ts";
 import { preview as manualPreview } from "./adapters/manual-preview.ts";
@@ -43,6 +44,7 @@ export function wayfinderModels(provider = "codex", overrides: Partial<Record<Mo
 }
 
 type Options = {
+  authorizeCommand?: AuthorizeCommand;
   artifacts?: readonly ArtifactGrant[];
   sources?: readonly string[]; context?: readonly Source[]; hostTools?: HostTools;
   repo: string; dir?: string; id: string; model?: string; modelSizes?: ModelSizes; resume?: boolean;
@@ -114,8 +116,9 @@ export function open(options: Options): Effort & { composition: string } {
   const context = readers(sources, options.context ?? []);
   const artifacts = snapshotArtifacts(options.artifacts ?? projectArtifacts(dir));
   const artifactInfo = artifactCatalog(artifacts);
+  const shell = options.authorizeCommand && bashSession(options.authorizeCommand);
   const host = release(options.version ?? "local", slot =>
-    toolDefinitions(slot, context, options.hostTools, check, quickCheck, artifacts), options.tuning);
+    toolDefinitions(slot, context, options.hostTools, check, quickCheck, artifacts, shell), options.tuning);
   const store = checkpoint(dir, options.id, host, options.model ?? workflowModel,
     options.modelSizes ?? wayfinderModels(), projectCommands(commands), options.resume);
   if (!store) throw new MissingSession();
@@ -142,7 +145,11 @@ export function open(options: Options): Effort & { composition: string } {
     const git = integration(branch);
     const executor: Executor & { close?(): void } = options.executor ??
       piExecutor(repo, undefined, commands, sources, prototypeReader(repo, demos.dir),
-        async () => await git.baseline() === "ready", options.context, options.hostTools, artifacts);
+        async () => await git.baseline() === "ready", options.context, options.hostTools, artifacts, shell,
+        () => {
+          const demo = store.read().prototype;
+          if (demo?.artifact && demo.kind === "ui") return locate(demos.dir, demo.artifact, demo.kind);
+        });
     const runtime = install(host, composition, executor, onWorker);
     const dispose = () => {
       store.close();
@@ -214,7 +221,7 @@ export function open(options: Options): Effort & { composition: string } {
       } finally { active.resolve(); active = undefined; }
     };
     return {
-      execution, aliases: store.aliases, access: catalog(context), artifacts: artifactInfo, hostTools: !!options.hostTools, branch, tickets,
+      execution, aliases: store.aliases, access: catalog(context), artifacts: artifactInfo, hostTools: !!options.hostTools, shell: !!shell, branch, tickets,
       budget: Object.freeze({ ...runtime.budget,
         implement: Object.freeze({ ...composition.bindings.implement.limits }),
         smallBuild: Object.freeze({ ...composition.bindings.smallBuild.limits }) }),
@@ -345,7 +352,7 @@ export function open(options: Options): Effort & { composition: string } {
         return closing ??= (async () => {
           lifetime.abort();
           try {
-            await Promise.all([active?.promise, pool.cancel()]);
+            await Promise.all([active?.promise, pool.cancel(), shell?.close()]);
             await releaseIfIdle();
           } finally { dispose(); }
         })();

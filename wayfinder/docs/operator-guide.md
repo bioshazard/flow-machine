@@ -70,6 +70,26 @@ dependency lock, with the original harness composition. Both channels
 share immutable snapshots under `$XDG_DATA_HOME/flow-machine/wayfinder`
 (default `~/.local/share/flow-machine/wayfinder`). Keep them for reconnects.
 
+### Run a command from the conversation
+
+Try “Start the demo locally and give me the link.” Wayfinder can use
+Bash from the interview, grilling and ordinary discussion. An active UI
+demo starts in its private checkout. Other commands start in the project.
+Ask to stop the job by name when finished. The provider stops its managed
+background jobs on session close. Use `/verify <origin>` separately to
+check the UI variants.
+
+**Full Access can run commands without another prompt.** This is general
+host Bash, including writes. The starting directory is no sandbox.
+Wayfinder sends each launch to the ACP client for permission. Choose
+an approval mode in T3 if you want to review individual commands.
+`/access` shows whether the session has Bash. Scouts, workers, personal
+skills and live build status replies never inherit this tool.
+
+The host needs `/bin/bash`. Commands start without shell profiles and
+inherit only `HOME`, `PATH`, `LANG` and `TMPDIR`. Foreground commands have
+a 60-second timeout. A background command can outlast its starting turn.
+
 ### Personal skills
 
 To add a skill to T3’s `$` picker for new Wayfinder sessions, list it in

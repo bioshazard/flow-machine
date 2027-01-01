@@ -210,6 +210,14 @@ to authorize that invocation. A previous approval, a client name or a
 description of the runtime mode cannot authorize the next command. Denial,
 cancellation or loss of the session leaves the command unexecuted.
 
+The same permission boundary applies to [operator Bash](wayfinder/adapters/bash.test.ts).
+The host chooses the starting directory and submits the exact command,
+including that directory, to the client. The
+[active UI checkout](wayfinder/test/operator-bash.test.ts) must still
+match its saved artifact. A missing checkout cannot redirect a command
+into the product. A background command belongs to the provider session
+that launched it. A job handle never selects an arbitrary system process.
+
 [Planning continuity](wayfinder/test/continuity.test.ts) carries accepted
 Pi messages from interview to spec to tickets. Each step replaces its
 instructions and executable tools. The [checkpoint](wayfinder/test/checkpoint.test.ts)
