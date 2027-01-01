@@ -21,7 +21,6 @@ export const schemas = {
   ui: obj({
     route: text, command: text,
     variants: arr(obj({ key: text, name: text }), { minItems: 2, maxItems: 5 }),
-    files: arr(obj({ path: text, content: str({ minLength: 1, maxLength: 64_000 }) }), { minItems: 1, maxItems: 12 }),
   }),
 };
 
@@ -48,9 +47,7 @@ export function validateLogic(model: Logic) {
 export function validateUI(ui: UI) {
   if (!/^\/[a-zA-Z0-9_./-]*$/.test(ui.route) || ui.route.startsWith("//") ||
       ui.route.split("/").some(part => part === "." || part === "..") ||
-      new Set(ui.files.map(f => f.path)).size !== ui.files.length ||
-      ui.variants.some(({ key }, i) => key !== "ABCDE"[i]) ||
-      !ui.files.some(file => file.content.includes("__PROTOTYPE__"))) {
-    throw new Error("Expected a local page, consecutive variant keys from A, and a prototype marker.");
+      ui.variants.some(({ key }, i) => key !== "ABCDE"[i])) {
+    throw new Error("Expected a local page and consecutive variant keys from A.");
   }
 }

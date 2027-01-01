@@ -1,9 +1,10 @@
 import { execFile, execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { gitEnvironment } from "../../lib/subagents/adapters/git.ts";
+import { assertUISource } from "../application/file-policy.ts";
 import type { Invoke, Ports, Prototype } from "../application/ports.ts";
 import { validateLogic, validateUI, type ActivePrototype, type Logic } from "../domain/prototypes.ts";
 
@@ -90,25 +91,43 @@ type RecordFile = {
 function git(cwd: string, ...args: string[]) {
   return execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
     "-c", "commit.gpgsign=false", "-c", "user.name=Wayfinder", "-c", "user.email=prototype@localhost",
-    ...args], { cwd, encoding: "utf8", timeout: 30_000, env: gitEnvironment(), stdio: ["ignore", "pipe", "pipe"] }).trim();
+    ...args], { cwd, encoding: "utf8", timeout: 30_000, env: gitEnvironment(), stdio: ["ignore", "pipe", "pipe"] }).trimEnd();
 }
 
-function writeSource(root: string, path: string, source: string) {
-  const parts = path.split("/");
-  if (parts.some(part => !part || part.startsWith(".") || part === "node_modules" || /[\\:\x00-\x1f]/.test(part)) ||
-      !/\.(?:html|css|scss|[jt]sx?|svelte|astro|vue)$/.test(path) || /\.config\./.test(path)) {
-    throw new Error("Expected a relative UI source path.");
-  }
+function sourceFile(root: string, path: string) {
   let parent = root;
-  for (const part of parts.slice(0, -1)) {
+  for (const part of path.split("/").slice(0, -1)) {
     parent = join(parent, part);
-    if (!lstatSync(parent, { throwIfNoEntry: false })) mkdirSync(parent);
     if (!lstatSync(parent).isDirectory()) throw new Error("Invalid prototype directory.");
   }
   const target = join(root, path);
   const info = lstatSync(target, { throwIfNoEntry: false });
   if (info && (!info.isFile() || info.nlink !== 1)) throw new Error("Invalid prototype file.");
-  writeFileSync(target, source, { mode: 0o600 });
+  return target;
+}
+
+// The host derives the file list from this checkout, never from the worker's reply.
+function captureUI(cwd: string, id: string) {
+  const status = git(cwd, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--ignored=matching");
+  const rows = status.split("\0").filter(Boolean);
+  if (!rows.length || rows.length > 12) throw new Error("Change 1 to 12 prototype source files.");
+  let marked = false;
+  const paths = rows.map(row => {
+    if (!row.startsWith(" M ") && !row.startsWith("?? ")) throw new Error("Only add or edit prototype sources.");
+    const path = row.slice(3);
+    assertUISource(path);
+    const file = sourceFile(cwd, path);
+    if (lstatSync(file).size > 256_000) throw new Error("Prototype file is too large.");
+    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(readFileSync(file));
+    if (!text.length || text.length > 64_000 || text.includes("\0")) throw new Error("Expected 1 to 64000 characters of source.");
+    if (text.includes("__PROTOTYPE__")) {
+      writeFileSync(file, text.replaceAll("__PROTOTYPE__", id));
+      marked = true;
+    }
+    return path;
+  });
+  if (!marked) throw new Error("Missing prototype marker in the changed source.");
+  return paths;
 }
 
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -188,35 +207,41 @@ export function prototypes({ repo, dir, invoke, signal }: {
       const cwd = join(root, id);
       const branch = "wayfinder-prototype/" + id;
       const head = git(repo, "rev-parse", "HEAD");
-      let report: string;
-      let instructions = "Source branch: `" + branch + "`";
-      let ui: RecordFile["ui"];
-      let files;
-      if (kind === "logic") {
-        const value = await invoke({ slot: "logic", brief });
-        validateLogic(value);
-        files = [{ path: demo, content: html(value) }];
-        report = value.title + "\n\n" + value.question;
-      } else {
-        const value = await invoke({ slot: "ui", brief });
-        validateUI(value);
-        files = value.files;
-        ui = { route: value.route, keys: value.variants.map(v => v.key) };
-        report = value.variants.map(v => v.key + " — " + v.name).join("\n");
-        instructions += "\n\nReview the source and this suggested command before running it in the private checkout.\n\n" +
-          "    " + value.command.replace(/[\r\n]/g, " ") + "\n\nOpen `" + ui.route + "?variant=A` and use the arrows to compare.";
-      }
-      signal.throwIfAborted();
       git(repo, "worktree", "add", "--detach", cwd, head);
       try {
-        for (const { path, content } of files) writeSource(cwd, path, ui ? content.replaceAll("__PROTOTYPE__", id) : content);
-        git(cwd, "--literal-pathspecs", "add", "--", ...files.map(f => f.path));
+        let report: string;
+        let instructions = "Source branch: `" + branch + "`";
+        let ui: RecordFile["ui"];
+        let paths: string[];
+        if (kind === "logic") {
+          const value = await invoke({ slot: "logic", brief });
+          signal.throwIfAborted();
+          validateLogic(value);
+          writeFileSync(sourceFile(cwd, demo), html(value), { mode: 0o600 });
+          paths = [demo];
+          report = value.title + "\n\n" + value.question;
+        } else {
+          const value = await invoke({ slot: "ui", brief }, { cwd });
+          signal.throwIfAborted();
+          validateUI(value);
+          if (git(cwd, "rev-parse", "HEAD") !== head || git(cwd, "branch", "--show-current")) {
+            throw new Error("The prototype checkout changed.");
+          }
+          paths = captureUI(cwd, id);
+          ui = { route: value.route, keys: value.variants.map(v => v.key) };
+          report = value.variants.map(v => v.key + " — " + v.name).join("\n");
+          instructions += "\n\nReview the source and this suggested command before running it in the private checkout.\n\n" +
+            "    " + value.command.replace(/[\r\n]/g, " ") + "\n\nOpen `" + ui.route + "?variant=A` and use the arrows to compare.";
+        }
+        git(cwd, "--literal-pathspecs", "add", "--", ...paths);
         git(cwd, "commit", "-qm", "Throwaway " + kind + " prototype\n\n" + brief);
         const record: RecordFile = { id, commit: git(cwd, "rev-parse", "HEAD"), ui };
         const body = JSON.stringify(record);
         const key = digest(body);
-        git(cwd, "switch", "-c", branch);
-        writeFileSync(join(root, key + ".json"), body, { mode: 0o600, flag: "wx" });
+        const path = join(root, key + ".json");
+        writeFileSync(path, body, { mode: 0o600, flag: "wx" });
+        try { git(cwd, "switch", "-c", branch); }
+        catch (error) { rmSync(path); throw error; }
         return { artifact: "sha256:" + key, commit: record.commit, report, instructions };
       } catch (error) {
         git(repo, "worktree", "remove", "--force", cwd);

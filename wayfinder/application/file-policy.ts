@@ -4,6 +4,14 @@ export function visible(path: string) {
     !/(?:^|[._-])(?:credentials?|secrets?|passwords?|tokens?|api[_-]?keys?)(?:[._-]|$)|\.(?:key|pem|p12|pfx)$/i.test(part));
 }
 
+export function assertUISource(path: string) {
+  const parts = path.split("/");
+  if (parts.some(part => !part || part.startsWith(".") || part === "node_modules" || /[\\:\x00-\x1f]/.test(part)) ||
+      !/\.(?:html|css|scss|[jt]sx?|svelte|astro|vue)$/.test(path) || /\.config\./.test(path)) {
+    throw new Error("Expected a relative UI source path.");
+  }
+}
+
 // Only advertise simple relative names, even when the file itself is readable.
 export function projectPath(value: unknown): value is string {
   return typeof value === "string" && value.length <= 160 && visible(value) &&

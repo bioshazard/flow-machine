@@ -144,7 +144,11 @@ const directives: Record<Slot, string> = {
     "For blocked, explain the missing evidence in text and leave markdown and citations empty. Leave product decisions to the person.",
   ].join("\n"),
   logic: "The host renders the offline HTML from your state table. List the initial state first. Use unique state and action names and exact action names in scenario steps. Omitted transitions reject the action. Explain each effect in feedback.",
-  ui: "Return the local route without a query, one suggested launch command and complete replacement source files. No manifests or config changes. Use keys A through E in order. Put data-prototype=\"__PROTOTYPE__\" and data-variant=\"A\" (changing with selection) on the switcher. Include buttons with aria-label=\"Previous variant\" and aria-label=\"Next variant\" inside. The host handles capture and browser verification.",
+  ui: [
+    "Build the page in your private worktree using write and edit. Split large changes into small UI source files and focused edits. Limit changes to 12 files, 32,000 characters per write and 64,000 per file. No manifests or config changes.",
+    "Use keys A through E in order. Put data-prototype=\"__PROTOTYPE__\" and data-variant=\"A\" (changing with selection) on the switcher. Include buttons with aria-label=\"Previous variant\" and aria-label=\"Next variant\" inside.",
+    "Return only the local route without a query, a suggested launch command and the variant keys and names. Leave launch to the person. The host captures the files and verifies the running page.",
+  ].join("\n"),
   interview: [
     scout, demo, product, proposeNotes,
     "Use a scout for a factual lookup. Background research with a saved note runs through a Wayfinder decision map.",

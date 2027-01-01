@@ -993,9 +993,10 @@ test("planning, research and prototypes have independent, pinned grants", () => 
   expect(ui.skills[0]).toContain("# UI Prototype");
   expect(grill.tools.map(t => t.name)).toEqual(["scout_project", "read_prototype", "read_planning_ticket"]);
   expect(plan.tools.map(t => t.name)).toEqual(["scout_project", "read_planning_ticket"]);
+  expect(logic.tools.map(t => t.name)).toEqual(["list", "read"]);
+  expect(ui.tools.map(t => t.name)).toEqual(["list", "read", "write", "edit"]);
   for (const role of [plan, grill, logic, ui]) {
     expect(role.context).toBe(role === plan || role === grill ? "session" : "fresh");
-    if (role === logic || role === ui) expect(role.tools.map(t => t.name)).toEqual(["list", "read"]);
   }
   expect(changed(host, release("local", toolDefinitions, { reasoning: { research: "low" } }))).toEqual(["research"]);
 });

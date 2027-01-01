@@ -12,7 +12,7 @@ import { createPi } from "../../lib/index.ts";
 import { digest, loadSkillTool } from "../../lib/runshape/core/index.ts";
 import type { ExecutionPolicy, Invoke, Job, Meter } from "../application/ports.ts";
 import { discussionSchema, interviewSchema, schemas } from "../domain/contracts.ts";
-import { project, spec, tickets } from "../test/subscriptions.ts";
+import { benchmarkProject, project, spec, tickets } from "../test/subscriptions.ts";
 import { t3Sources } from "../../lib/context/t3.ts";
 import { approvedSources, piExecutor, toolDefinitions } from "./pi.ts";
 import { prototypeReader, prototypes } from "./prototypes.ts";
@@ -551,16 +551,46 @@ test("a longer Pi deadline leaves spec and research collection thresholds unchan
   execute.close();
 });
 
+const uiMetadata = {
+  route: "/cancel", command: "private-command", variants: [{ key: "A", name: "Link" }, { key: "B", name: "Button" }],
+};
+
+test("UI writes source in a private checkout and returns only launch metadata", async () => {
+  using p = benchmarkProject();
+  const { provider, requests, run, activity, events } = fixture(p.repo);
+  const job: Job = { slot: "ui", brief: "Compare undo options." };
+  await expect(run(job)).rejects.toThrow("isolated");
+  await expect(run(job, p.repo)).rejects.toThrow("isolated");
+  expect(toolDefinitions("logic").map(t => t.name)).toEqual(["list", "read"]);
+  const path = "cancel.tsx";
+  const content = "// __PROTOTYPE__\nconst B = <button>Undo</button>";
+  provider.setResponses([
+    use(call("write", { path: "vite.config.ts", content }), call("edit", { path: "package.json", before: "private", after: "public" })),
+    use(call("write", { path, content }), call("edit", { path, before: "Undo", after: "Restore" })),
+    reply(JSON.stringify(uiMetadata)),
+  ]);
+  const port = prototypes({ ...p, signal: new AbortController().signal,
+    invoke: ((job, options) => run(job, options?.cwd)) as Invoke });
+  const { commit } = await port.prepare("ui", job.brief);
+  expect(requests[0].tools).toEqual(["list", "read", "write", "edit"]);
+  expect(events.filter(e => /^(write|edit) /.test(e))).toEqual(["write failed", "edit failed", "write completed", "edit completed"]);
+  expect(activity.at(-1)).toEqual({ display: { title: "Edit cancel.tsx", input: { path } }, report: "Edited." });
+  expect(p.git("show", commit + ":" + path)).toContain("<button>Restore</button>");
+  expect(p.git("status", "--porcelain")).toBe("");
+});
+
 test("spec and implementation can read only their granted changes and review cannot inherit prototype access", async () => {
   using p = project();
   const { provider, activity, requests, run, events } = fixture(p.repo, p.dir);
   const cwd = join(p.dir, "work");
   p.git("worktree", "add", "--quiet", "--detach", cwd, p.base);
-  const port = prototypes({ ...p, signal: new AbortController().signal, invoke: (async () => ({
-    route: "/cancel", command: "private-command", variants: [{ key: "A", name: "Link" }, { key: "B", name: "Button" }],
-    files: [{ path: "cancel.tsx", content: "// __PROTOTYPE__\nconst B = <button>Undo</button>" },
-      { path: "credentials.ts", content: "sensitive" }, { path: "key.ts", content: 'const token = "sensitive"' }],
-  })) as Invoke });
+  const port = prototypes({ ...p, signal: new AbortController().signal, invoke: (async (_, options) => {
+    const dir = options!.cwd!;
+    writeFileSync(join(dir, "cancel.tsx"), "// __PROTOTYPE__\nconst B = <button>Undo</button>");
+    writeFileSync(join(dir, "credentials.ts"), "sensitive");
+    writeFileSync(join(dir, "key.ts"), 'const token = "sensitive"');
+    return uiMetadata;
+  }) as Invoke });
   const brief = "Compare undo options.";
   const { artifact, commit, report } = await port.prepare("ui", brief);
   const other = await port.prepare("ui", brief);

@@ -20,6 +20,26 @@ const demo = {
   scenarios: [{ title: "Undo", description: "Try restoring renewal.", steps: ["Undo"] }],
 };
 
+test("a UI retry keeps the brief and publishes only the new worker's files", async () => {
+  using p = project();
+  const { provider, turn } = rehearsal(p);
+  const write = (path: string, content: string) =>
+    reply(fauxToolCall("write", { path, content }), { stopReason: "toolUse" });
+  const question = "Compare two ways to show the last paid day.";
+  provider.setResponses([
+    interview("prototype-ui", question), write("stale.js", "// incomplete"), reply("{"),
+    write("index.html", '<div data-prototype="__PROTOTYPE__">Choose a date</div>'),
+    answer({ route: "/", command: "bun serve.ts", variants: [{ key: "A", name: "Calendar" }, { key: "B", name: "Date" }] }),
+  ]);
+  await expect(turn({ type: "say", text: question })).rejects.toThrow("invalid JSON");
+  expect(p.git("worktree", "list", "--porcelain")).not.toContain("detached");
+  const { prototype } = await turn({ type: "resume" });
+  expect(prototype?.brief).toBe(question);
+  expect(p.git("diff", "--name-only", p.base, prototype!.commit!)).toBe("index.html");
+  expect(p.git("show", prototype!.commit! + ":index.html")).not.toContain("__PROTOTYPE__");
+  expect(p.git("status", "--porcelain")).toBe("");
+});
+
 for (const route of ["a verdict", "a verdict with a follow-up", "/back"]) {
   test("a fresh prototype returns to the original interview after " + route, async () => {
     const back = route === "/back";

@@ -186,7 +186,9 @@ Suppose the person says “Keep B’s undo button, but use A’s wording.”
 Show the behavior that will carry forward and link to the exact example.
 A worker should be able to check what B meant days later. The machine
 keeps the experiment separate from the product and asks again if the
-example changes. A failed launch leaves the question open. “Let's decide
+example changes. If generation fails, keep the brief for a retry and leave
+the unfinished files out of the next attempt. A failed launch leaves the
+question open. “Let's decide
 without a demo” returns to that same question, even on a saved map.
 Trying another scenario for that question starts a fresh demo. Check its
 navigation again before reporting that the controls work.

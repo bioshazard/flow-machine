@@ -425,6 +425,9 @@ tell the interviewer what to keep and why. Use `/back` to leave the demo
 without a verdict.
 
 A UI question gets several variations on one page in a private Git worktree.
+The worker writes the source there. Wayfinder checks the changes and saves
+a prototype commit. If generation fails, `/resume` retries the saved brief
+in a fresh checkout.
 Inspect the changes and the suggested command before starting the app there.
 Send `/verify http://localhost:3000` with the actual port. Chrome or Chromium
 must be available locally. The browser allows only GET requests to that local

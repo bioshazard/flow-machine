@@ -26,6 +26,11 @@ author’s words. Give the machine fields for decisions it makes, such as a
 ticket’s dependencies or a reviewer’s request for an answer. A transition
 must never depend on finding a particular heading or phrase in a document.
 
+For [UI prototypes](wayfinder/test/prototype-continuity.test.ts), the
+worker writes source in an isolated checkout. The structured result names
+the route, launch command and variants. The host checks the actual changes
+and supplies the commit and artifact ID. A failed reply publishes no files.
+
 The first two releases separated [answering from extraction](examples/hello-world/machine.ts)
 and [extraction from routing](examples/bug-triage/machine.test.ts).
 The [SDK tests](lib/runshape/sdk/session.test.ts) cover the boundary today.

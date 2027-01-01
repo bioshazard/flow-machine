@@ -21,7 +21,7 @@ import { candidateSchema, discussionSchema, interviewSchema, isReview, schemas, 
 import { grillSchema, planSchema } from "../domain/planning.ts";
 import type { ActivePrototype } from "../domain/prototypes.ts";
 import { approvedSources, evidence, researchTools } from "./pi/evidence.ts";
-import { visible, safeText, credential } from "../application/file-policy.ts";
+import { assertUISource, visible, safeText, credential } from "../application/file-policy.ts";
 import { CommandFailure } from "../application/ports.ts";
 import { hasSeparateQuickCheck, runCheck, supportsTestFile } from "./check.ts";
 
@@ -92,12 +92,12 @@ function localDefinitions(slot: Slot, separateQuickCheck: boolean): ToolDefiniti
     }];
   }
   if (slot === "research") return [...researchTools, prerequisiteTool];
-  const write = slot === "implement";
+  const implement = slot === "implement";
   // Unfiltered Git grep could disclose files excluded by the path policy.
-  const files: ToolDefinition[] = repositoryToolDefinitions({ write }).filter(t => t.name !== "search");
-  if (slot === "spec" || write) files.push(readPrototype);
-  if (slot === "spec" || slot === "slice" || write) files.push(decisionTool);
-  if (write) files.push({
+  const files: ToolDefinition[] = repositoryToolDefinitions({ write: implement || slot === "ui" }).filter(t => t.name !== "search");
+  if (slot === "spec" || implement) files.push(readPrototype);
+  if (slot === "spec" || slot === "slice" || implement) files.push(decisionTool);
+  if (implement) files.push({
     name: "check",
     description: separateQuickCheck
       ? "Run the intermediate check in this worktree. Set full to true for the approved full check when testing behavior. Final check repairs always run the full check."
@@ -199,19 +199,19 @@ async function projectContext(job: Job, repo: string, cwd: string | undefined, c
   { project, skills = [], readPlanningTicket, readReviewFile, reviewChange, scout }: ExecutionPolicy = {}): Promise<{ tools: Tools; history?: History }> {
   const { slot } = job;
   if (slot === "discuss") return { tools: [] };
-  const isolated = slot === "implement";
+  const isolated = slot === "implement" || slot === "ui";
   const direct = !isReview(slot) && slot !== "interview" && slot !== "grill" && slot !== "plan";
   const source = direct ? realpathSync(repo) : repo;
   const root = isolated && cwd ? realpathSync(cwd) : source;
   if (isolated && (root === source || root.startsWith(source + sep) || source.startsWith(root + sep))) {
-    throw new Error("Implementation needs an isolated worktree.");
+    throw new Error("File writes need an isolated worktree.");
   }
   const local = slot === "scout" && !committed
     ? folder(root, visible, text => safeText(text) && !credential.test(text)) : undefined;
   const files = direct && !local ? repositoryTools({ cwd: root, isolated }, { write: isolated }) : [];
-  const grants = slot === "spec" || isolated ? job.evidence
+  const grants = slot === "spec" || slot === "implement" ? job.evidence
     : (slot === "interview" || slot === "grill") && job.prototype ? [job.prototype] : undefined;
-  const assigned = isolated ? artifacts.filter(grant => grant.ticket === job.ticket.id) : [];
+  const assigned = slot === "implement" ? artifacts.filter(grant => grant.ticket === job.ticket.id) : [];
   const definitions = toolDefinitions(slot, slot === "scout" || slot === "slice" ? [] : context,
     undefined, checks.full, checks.quick, assigned).filter(tool => {
     if (tool === reviewTool) return !!reviewChange;
@@ -289,6 +289,7 @@ async function projectContext(job: Job, repo: string, cwd: string | undefined, c
           } else text = await local.read(args.path, stop);
         } else {
           if (tool.name !== "list" && !visible(args.path)) throw new Error();
+          if (slot === "ui" && (tool.name === "write" || tool.name === "edit")) assertUISource(args.path);
           if ([args.content, args.after].some(value => value?.length > 32_000 || value?.includes("\0"))) throw new Error();
           const file = files.find(t => t.name === tool.name)!;
           const result = await file.execute(id, args, stop);

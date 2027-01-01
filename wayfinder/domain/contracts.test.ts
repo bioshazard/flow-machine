@@ -7,6 +7,13 @@ const migrate: Ticket = { id: "migrate", title: "Migrate", body: "Move callers."
 const contract: Ticket = { id: "contract", title: "Contract", body: "Remove the old form.", dependsOn: [migrate.id], verification: "deferred" };
 const final: Ticket = { id: "final", title: "Verify", body: "Check all callers.", dependsOn: [migrate.id, contract.id], verification: "integrate" };
 
+test("UI completion describes the page and leaves source files in the checkout", () => {
+  const valid = compile(schemas.ui).check;
+  const page = { route: "/billing", command: "bun dev", variants: [{ key: "A", name: "List" }, { key: "B", name: "Grid" }] };
+  expect(valid(page)).toBe(true);
+  expect(valid({ ...page, files: [{ path: "index.html", content: "<main/>" }] })).toBe(false);
+});
+
 test("strict slicing output keeps ordinary tickets unchanged and admits only the two wide-refactor roles", () => {
   const schema = JSON.parse(JSON.stringify(schemas.slice));
   for (const variant of schema.properties.tickets.items.anyOf) {

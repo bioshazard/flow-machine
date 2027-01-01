@@ -886,6 +886,10 @@ export function backend(models: Model[], connect: Connect, workflow?: { model: s
             return write([message, showSources && sources(next, effort)].filter(Boolean).join("\n\n"));
           } catch (error) {
             if (error instanceof TicketUnavailable) return write(error.message);
+            const demo = effort.state().prototype;
+            if (demo && !demo.artifact && error instanceof Error && !turn.aborted) {
+              throw new Error(error.message + " The prototype brief is saved. Use /resume to retry or /back to leave the demo.", { cause: error });
+            }
             if (error instanceof Error && error.message === "Wall time exhausted." && effort.state().phase === "mapping") {
               throw new Error("Planning timed out. Use /resume to continue from the last checkpoint.", { cause: error });
             }

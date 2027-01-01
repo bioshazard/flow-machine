@@ -500,6 +500,16 @@ test("a save reply cannot accept another session's replacement draft", async () 
   } finally { await f.app.close(); }
 });
 
+test("a failed prototype points back to its saved brief without retrying", async () => {
+  const state = mapping();
+  state.prototype = { kind: "ui", brief: "Compare the dates." };
+  const f = await session(true, state, async () => { throw new Error("Codex returned invalid JSON."); });
+  try {
+    await expect(f.send("/resume")).rejects.toThrow(/invalid JSON.*brief is saved.*\/resume.*\/back/);
+    expect(f.commands).toEqual([{ type: "resume" }]);
+  } finally { await f.app.close(); }
+});
+
 test("an actual planning timeout points back to the checkpoint without retrying", async () => {
   const f = await session(true, pendingDraft(), async () => { throw new Error("Wall time exhausted."); });
   try {
